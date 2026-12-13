@@ -149,8 +149,9 @@ export function scheduler(store: Store, provider: Provider) {
       )
         active.controller.abort();
       if (
+        version !== undefined &&
         comparison?.role === role &&
-        (version === undefined || comparison.versions.includes(version))
+        comparison.versions.includes(version)
       )
         comparison.controller.abort();
     },

@@ -672,3 +672,72 @@ test("10.5 claim-time quarantine cancels the tasks queued later behind the block
   const stale = (await r.until("stale")).filter((e) => e.type === "stale").map((e) => e.task);
   assert.deepEqual(stale, [writer.event, critic.event]);
 });
+
+test("10.3 changing the project's pin preserves an independently frozen comparison", {
+  timeout: 8000,
+}, async (t) => {
+  let hold = false;
+  let release!: () => void;
+  let observed!: (signal: AbortSignal) => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const running = new Promise<AbortSignal>((resolve) => {
+    observed = resolve;
+  });
+  const provider = scripted([]);
+  const stream = provider.stream;
+  provider.stream = async function* (input) {
+    if (hold && input.text === f4.proposal.plan.inputs[0]) {
+      observed(input.signal);
+      await new Promise<void>((resolve) => {
+        if (input.signal.aborted) return resolve();
+        input.signal.addEventListener("abort", () => resolve(), { once: true });
+        void gate.then(resolve);
+      });
+      if (input.signal.aborted) return;
+    }
+    yield* stream(input);
+  };
+  const r = await room(t, provider);
+  const first = await sealed(r);
+  await judge(r, first);
+  await action(r, { kind: "promote", id: first, base: 1, candidate: 2, reason: "Release" });
+  const source = (await inspect(r)).observations[0]?.source;
+  assert.ok(source);
+  const { event: id } = await r.issue({
+    op: "evolve",
+    action: {
+      ...f4.proposal,
+      base: 2,
+      author: source,
+      evidence: [source],
+      before: "",
+      after: "Lead with a specific action.",
+      plan: { ...f4.proposal.plan, model: "scripted" },
+    },
+  });
+  await r.issue({ op: "evolve", action: { kind: "authorize", id, identity: false } });
+  hold = true;
+  await r.issue({ op: "evolve", action: { kind: "run", id } });
+  const signal = await running;
+  try {
+    await action(r, {
+      kind: "activate",
+      role: "Writer",
+      version: 2,
+      expected: 1,
+      reason: "Adopt independently",
+    });
+    assert.equal(signal.aborted, false);
+  } finally {
+    release();
+  }
+  for (
+    let i = 0;
+    i < 100 && (await inspect(r)).studies.find((s) => s.id === id)?.status === "running";
+    i++
+  )
+    await delay(10);
+  assert.equal((await inspect(r)).studies.find((s) => s.id === id)?.status, "sealed");
+});
