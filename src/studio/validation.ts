@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { isRole } from "../agents/index.ts";
 import type { Request, Scope } from "./contracts.ts";
 
 type Fields = Record<string, unknown>;
@@ -84,7 +85,25 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
   ) {
     if (
       op === "send" &&
-      only(input, "op", "scope", "id", "expected", "text", "dependsOn") &&
+      only(
+        input,
+        "op",
+        "scope",
+        "id",
+        "expected",
+        "text",
+        "dependsOn",
+        "recipients",
+        "replyTo",
+        "independent",
+      ) &&
+      (input.recipients === undefined ||
+        (Array.isArray(input.recipients) &&
+          input.recipients.length > 0 &&
+          input.recipients.length <= 5 &&
+          input.recipients.every(isRole))) &&
+      (input.replyTo === undefined || identifier(input.replyTo)) &&
+      (input.independent === undefined || typeof input.independent === "boolean") &&
       (input.dependsOn === undefined || identifier(input.dependsOn))
     )
       return {
@@ -93,6 +112,9 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
         scope: target,
         expected,
         text,
+        ...(input.recipients ? { recipients: [...input.recipients] } : {}),
+        ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+        ...(input.independent === undefined ? {} : { independent: input.independent }),
         ...(input.dependsOn ? { dependsOn: input.dependsOn } : {}),
       };
     if (

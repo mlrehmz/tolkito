@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { address } from "../agents/address.ts";
+import { type BehaviorPin, pin } from "../agents/index.ts";
 import type { FeedEvent, Request, Result, Scope } from "../studio/contracts.ts";
+import { replySource, replyText } from "./reply.ts";
 
 type Task = {
   id: string;
   state: string;
+  message?: string;
+  replyTo?: string;
+  identity?: BehaviorPin;
+  trigger?: string;
+  independent?: boolean;
   dependency?: string;
   correction?: string;
   attempt?: string;
@@ -51,9 +59,14 @@ export function turns(db: DatabaseSync, scope: Scope) {
     event: string = randomUUID(),
   ) {
     const { text, ...links } = data;
+    const sender =
+      data.sender ??
+      (type === "queued" || (text !== undefined && type !== "batch")
+        ? "creator"
+        : (data.role ?? "system"));
     const result = db
       .prepare(
-        "INSERT INTO events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links) VALUES(?,?,?,?,?,?,'[]',?,?,?,?)",
+        "INSERT INTO events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       )
       .run(
         event,
@@ -61,11 +74,12 @@ export function turns(db: DatabaseSync, scope: Scope) {
         scope.timeline,
         scope.room,
         scope.thread,
-        type === "queued" || (text !== undefined && type !== "batch") ? "creator" : "Writer",
+        sender,
+        JSON.stringify(data.recipients ?? []),
         type,
         text ?? null,
         command,
-        JSON.stringify(links),
+        JSON.stringify({ ...links, at: Date.now() }),
       );
     return { kind: "receipt" as const, event, cursor: Number(result.lastInsertRowid) };
   }
@@ -73,7 +87,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
     if (after > cursor) return { kind: "error", code: "conflict" };
     const events = db
       .prepare(
-        "SELECT cursor,id,type,payload,links FROM events WHERE cursor>? ORDER BY cursor LIMIT 64",
+        "SELECT cursor,id,type,payload,links,actor,thread FROM events WHERE cursor>? ORDER BY cursor LIMIT 64",
       )
       .all(after)
       .map((row) => {
@@ -83,11 +97,22 @@ export function turns(db: DatabaseSync, scope: Scope) {
           cursor: Number(row.cursor),
           event: String(row.id),
           type: row.type === "message" && row.payload === null ? "redacted" : String(row.type),
+          sender: String(row.actor),
+          thread: String(row.thread),
           ...data,
           ...(row.payload === null ? {} : { text: String(row.payload) }),
         };
       });
     return { kind: "feed", events, cursor };
+  }
+  // One committed selection per role and timeline, independent of future catalog defaults.
+  function selected(role: BehaviorPin["role"]) {
+    const key = JSON.stringify(["behavior", scope.project, scope.timeline, role]);
+    const saved = db.prepare("SELECT value FROM metadata WHERE key=?").get(key);
+    if (saved) return JSON.parse(String(saved.value)) as BehaviorPin;
+    const snapshot = pin(role, scope);
+    db.prepare("INSERT INTO metadata VALUES(?,?)").run(key, JSON.stringify(snapshot));
+    return snapshot;
   }
   function paused() {
     return db.prepare("SELECT value FROM metadata WHERE key='paused'").get()?.value === "yes";
@@ -101,18 +126,49 @@ export function turns(db: DatabaseSync, scope: Scope) {
       return append(pause ? "roomPaused" : "roomResumed", {}, req.id);
     }
     if (req.op === "send") {
-      if (tasks.length >= 128) return { kind: "error", code: "unavailable" };
       if (req.dependsOn && !tasks.some((t) => t.id === req.dependsOn))
         return { kind: "error", code: "denied" };
-      const id = randomUUID();
-      tasks.push({
-        id,
-        state: "queued",
-        sequence: 0,
-        ...(req.dependsOn ? { dependency: req.dependsOn } : {}),
-      });
+      const reply = req.replyTo ? replySource(db, scope, req.replyTo, !!req.independent) : null;
+      if (req.replyTo && !reply) return { kind: "error", code: "denied" };
+      if (Buffer.byteLength(replyText(req.text, reply?.text)) > 32000)
+        return { kind: "error", code: "invalid" };
+      const route = address(req.text, req.recipients, reply?.author);
+      if (!route) return { kind: "error", code: "invalid" };
+      const { recipients, trigger } = route;
+      if (tasks.length + recipients.length > 128) return { kind: "error", code: "unavailable" };
+      const message = randomUUID();
+      let cursor = 0;
+      for (const [index, role] of recipients.entries()) {
+        const id = index === 0 ? message : randomUUID();
+        const link = req.replyTo ? { replyTo: req.replyTo } : {};
+        tasks.push({
+          id,
+          message,
+          ...link,
+          identity: selected(role),
+          trigger,
+          independent: req.independent ?? false,
+          state: "queued",
+          sequence: 0,
+          ...(req.dependsOn ? { dependency: req.dependsOn } : {}),
+        });
+        cursor = append(
+          "queued",
+          {
+            task: id,
+            message,
+            role,
+            recipients,
+            trigger,
+            ...link,
+            ...(index === 0 ? { text: req.text } : {}),
+          },
+          index === 0 ? req.id : randomUUID(),
+          id,
+        ).cursor;
+      }
       save(tasks);
-      return append("queued", { task: id, text: req.text }, req.id, id);
+      return { kind: "receipt", event: message, cursor };
     }
     const target = tasks.find((t) => t.id === req.task);
     const conflict = { kind: "error", code: "conflict" } as const;
@@ -137,7 +193,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
           if (t.dependency && affected.has(t.dependency) && t.state !== "cancelled") {
             affected.add(t.id);
             t.state = req.op === "cancel" ? "cancelled" : "stale";
-            append(t.state, { task: t.id });
+            append(t.state, { role: t.identity?.role ?? "Writer", task: t.id });
           }
       }
       if (target.state === "running") {
@@ -152,6 +208,8 @@ export function turns(db: DatabaseSync, scope: Scope) {
     return append(
       state === "queued" ? "resumed" : state,
       {
+        role: target.identity?.role ?? "Writer",
+        sender: "creator",
         task: target.id,
         ...(target.attempt ? { attempt: target.attempt } : {}),
         ...(req.op === "steer" ? { text: req.text } : {}),
@@ -169,12 +227,16 @@ export function turns(db: DatabaseSync, scope: Scope) {
         return idle;
       const t = tasks.find((t) => t.state === "queued" && !t.dependency);
       if (!t) return idle;
-      const input = t.correction ?? t.id;
+      const input = t.correction ?? t.message ?? t.id;
       const source = db.prepare("SELECT payload,cursor FROM events WHERE id=?").get(input);
-      const text = source?.payload;
-      if (typeof text !== "string") throw new Error("Missing input");
+      if (typeof source?.payload !== "string") throw new Error("Missing input");
+      const reply =
+        t.replyTo && !t.correction ? replySource(db, scope, t.replyTo, !!t.independent) : null;
+      if (t.replyTo && !t.correction && !reply) throw new Error("Unavailable reply");
+      const text = replyText(source.payload, reply?.text);
       const attempt = randomUUID();
-      const brief = "You are the Writer. Follow this turn only.";
+      const identity = t.identity ?? selected("Writer");
+      const { role, brief } = identity;
       t.attempt = attempt;
       t.state = "running";
       t.sequence = 0;
@@ -182,11 +244,19 @@ export function turns(db: DatabaseSync, scope: Scope) {
       const { cursor } = append("running", {
         task: t.id,
         attempt,
+        role,
         generation: {
           model: req.model,
           brief,
           input,
-          owner: "Writer",
+          owner: role,
+          pin: identity,
+          trigger: t.correction ? "redirect" : (t.trigger ?? "default"),
+          independent: t.independent ?? false,
+          sources: [...(reply?.ids ?? []), input],
+          rationale: t.correction
+            ? "Creator redirected this turn."
+            : `Selected ${role} by ${t.trigger ?? "default"}.`,
           behavior: 1,
           skills: 1,
           maxTokens: 512,
@@ -199,7 +269,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
     }
     const t = tasks.find((t) => t.attempt === req.attempt);
     if (!t || !["running", "stopping"].includes(t.state)) return idle;
-    const ref = { task: t.id, attempt: req.attempt };
+    const ref = { role: t.identity?.role ?? "Writer", task: t.id, attempt: req.attempt };
     if (req.op === "publish") {
       if (t.state !== "running" || req.sequence !== t.sequence + 1) return idle;
       t.sequence = req.sequence;
@@ -218,7 +288,11 @@ export function turns(db: DatabaseSync, scope: Scope) {
     for (const t of tasks) {
       if (!["queued", "running", "stopping"].includes(t.state)) continue;
       t.state = t.state === "queued" ? "held" : "uncertain";
-      append(t.state, { task: t.id, ...(t.attempt ? { attempt: t.attempt } : {}) });
+      append(t.state, {
+        role: t.identity?.role ?? "Writer",
+        task: t.id,
+        ...(t.attempt ? { attempt: t.attempt } : {}),
+      });
       changed = true;
     }
     if (changed) save(tasks);

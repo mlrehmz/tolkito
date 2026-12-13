@@ -1,4 +1,6 @@
 import type { FeedEvent, Result, Scope } from "../studio/contracts.js";
+import { conversations } from "./conversations.js";
+import { inspector } from "./inspector.js";
 import { bindLayout } from "./layout.js";
 import { follow } from "./stream.js";
 
@@ -28,6 +30,9 @@ const view = {
   outputState: element("outputState"),
   writerState: element("writerState"),
 };
+const chat = conversations(view.feed, view.input);
+const evidence = inspector();
+let pendingView = "";
 type Turn = {
   row: HTMLElement;
   text: HTMLElement;
@@ -75,7 +80,9 @@ function controls() {
   view.queue.hidden = !writerAvailable;
   view.queue.disabled = !connected || saving || !!pending;
   view.queue.textContent = queuePaused ? "Resume queue" : "Pause queue";
-  const tasks = [...turns.entries()].reverse();
+  const tasks = [...turns.entries()]
+    .reverse()
+    .filter(([, item]) => !chat.current() || item.row.dataset.roles === chat.current());
   activeTask =
     (tasks.find(([, task]) => ["running", "stopping"].includes(task.phase)) ??
       tasks.find(([, task]) => ["queued", "resumed"].includes(task.phase)))?.[0] ?? "";
@@ -94,6 +101,18 @@ function controls() {
   if (readOnly) view.writerState.textContent = "Read-only image";
   else if (queuePaused) view.writerState.textContent = "Queue paused";
 }
+element("conversation").addEventListener("change", () => {
+  controls();
+  const last = [...turns.entries()]
+    .reverse()
+    .find(([, item]) => !chat.current() || item.row.dataset.roles === chat.current());
+  latestTask = activeTask || last?.[0] || "";
+  const item = turns.get(latestTask);
+  view.output.textContent = item
+    ? item.value || "Waiting for committed text…"
+    : "No turns in this conversation.";
+  view.outputState.textContent = item?.state.textContent ?? "No turn yet";
+});
 function offline(message = "Offline · saved text retained; running work may continue") {
   connected = false;
   announce(message);
@@ -136,11 +155,12 @@ function row(name: string, text: string, id: string) {
   view.feed.append(article);
   return { article, content, line };
 }
-function turn(task: string): Turn {
+function turn(task: string, role = "Writer"): Turn {
   const existing = turns.get(task);
   if (existing) return existing;
-  const item = row("Writer", "", task);
+  const item = row(role, "", task);
   item.article.dataset.task = task;
+  item.article.dataset.roles = role;
   const state = document.createElement("small"),
     buttons = document.createElement("div");
   state.className = "turn-state";
@@ -209,11 +229,17 @@ function apply(event: FeedEvent) {
   update(() => {
     if (
       event.type === "message" ||
-      event.type === "queued" ||
+      (event.type === "queued" && event.text !== undefined) ||
       (event.text && ["stopping", "interrupted"].includes(event.type))
     ) {
       if (!messages.has(event.event)) {
-        const item = row("You", event.text ?? "", event.event);
+        const item = row(
+          event.recipients ? `You → ${event.recipients.join(", ")}` : "You",
+          event.text ?? "",
+          event.event,
+        );
+        item.article.dataset.roles = event.recipients?.join(",") ?? event.role ?? "";
+        chat.filter(item.article);
         item.article.classList.add("creator");
         messages.set(event.event, item.article);
       }
@@ -230,7 +256,7 @@ function apply(event: FeedEvent) {
         view.outputState.textContent = "Deleted";
       }
     } else if (event.task && event.type !== "message") {
-      const item = turn(event.task);
+      const item = turn(event.task, event.role);
       if (event.type === "running" && event.attempt) {
         if (item.attempt && item.attempt !== event.attempt && item.value) {
           const label = document.createElement("small");
@@ -257,7 +283,7 @@ function apply(event: FeedEvent) {
         if (["queued", "running", "stopping", "resumed"].includes(event.type))
           activeTask = event.task;
         else if (activeTask === event.task) activeTask = "";
-        if (!syncing && !readOnly)
+        if (!syncing && !readOnly && (!chat.current() || item.row.dataset.roles === chat.current()))
           announce(
             event.task !== latestTask && latestTask
               ? `Other turn · ${item.state.textContent}`
@@ -265,10 +291,11 @@ function apply(event: FeedEvent) {
           );
       }
       if (
-        event.type === "running" ||
-        !latestTask ||
-        (event.type === "queued" &&
-          !["running", "stopping"].includes(turns.get(latestTask)?.phase ?? ""))
+        (!chat.current() || item.row.dataset.roles === chat.current()) &&
+        (event.type === "running" ||
+          !latestTask ||
+          (event.type === "queued" &&
+            !["running", "stopping"].includes(turns.get(latestTask)?.phase ?? "")))
       )
         latestTask = event.task;
       if (latestTask === event.task) {
@@ -277,6 +304,21 @@ function apply(event: FeedEvent) {
       }
     }
   });
+  const article = event.task ? turns.get(event.task)?.row : undefined;
+  evidence.observe(event, article);
+  if (article) {
+    if (event.type === "completed" && writerAvailable) {
+      const reply = document.createElement("button");
+      reply.type = "button";
+      reply.textContent = "Reply";
+      reply.onclick = () => {
+        view.mode.value = "send";
+        chat.reply(event.event);
+      };
+      article.querySelector(".message")?.append(reply);
+    }
+    chat.filter(article);
+  }
   cursor = event.cursor;
   head = Math.max(head, cursor);
   controls();
@@ -296,6 +338,7 @@ async function command(data: unknown): Promise<Result> {
 }
 async function submit(payload?: Record<string, unknown>) {
   if (!scope || saving || !connected) return;
+  if (!pending && payload) pendingView = chat.current();
   if (!pending && payload) pending = { ...payload, scope, id: crypto.randomUUID(), expected: head };
   if (!pending) return;
   saving = true;
@@ -312,9 +355,12 @@ async function submit(payload?: Record<string, unknown>) {
       head = Math.max(head, result.cursor);
       if (
         ["send", "post", "steer"].includes(String(operation)) &&
+        pendingView === chat.current() &&
         view.input.value.trim() === pending.text
-      )
+      ) {
         view.input.value = "";
+        chat.clear();
+      }
       pending = undefined;
       const latest = turns.get(latestTask);
       if (
@@ -352,6 +398,7 @@ function scheduleReconnect() {
   }, 1500);
 }
 function revokeProjection() {
+  chat.reset();
   resetProjection();
   pending = undefined;
   csrf = "";
@@ -367,6 +414,7 @@ function resetProjection() {
   messages.clear();
   activeTask = "";
   latestTask = "";
+  evidence.reset();
   view.feed.replaceChildren();
   view.output.textContent = "Reloading committed text…";
   view.outputState.textContent = "Reloading";
@@ -445,7 +493,11 @@ view.connect.onsubmit = async (event) => {
 view.composer.onsubmit = (event) => {
   event.preventDefault();
   if (!view.input.value.trim() || pending) return;
-  void submit({ op: view.mode.value, text: view.input.value.trim() });
+  void submit({
+    op: view.mode.value,
+    text: view.input.value.trim(),
+    ...(view.mode.value === "send" ? chat.fields() : {}),
+  });
 };
 view.input.onkeydown = (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {

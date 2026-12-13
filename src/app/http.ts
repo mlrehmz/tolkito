@@ -58,6 +58,8 @@ export async function listen(app: TransportApplication): Promise<LocalTransport>
       if (!policy.trusted(request)) return reply(response, 403, { kind: "error", code: "denied" });
       const assets: Record<string, [string, string]> = {
         "/": ["index.html", "text/html; charset=utf-8"],
+        "/conversations.js": ["conversations.js", "text/javascript; charset=utf-8"],
+        "/inspector.js": ["inspector.js", "text/javascript; charset=utf-8"],
         "/layout.js": ["layout.js", "text/javascript; charset=utf-8"],
         "/stream.js": ["stream.js", "text/javascript; charset=utf-8"],
         "/room.js": ["room.js", "text/javascript; charset=utf-8"],

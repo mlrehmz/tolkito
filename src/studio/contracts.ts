@@ -1,3 +1,6 @@
+import type { pin, Role } from "../agents/index.ts";
+
+export type { Role };
 export type Scope = { project: string; timeline: string; room: string; thread: string };
 export type Command = { id: string; scope: Scope; expected: number };
 export type Request =
@@ -5,7 +8,14 @@ export type Request =
   | { op: "feed"; scope: Scope; after: number }
   | ({ op: "pauseRoom" } & Command)
   | ({ op: "resumeRoom" } & Command)
-  | ({ op: "send"; text: string; dependsOn?: string } & Command)
+  | ({
+      op: "send";
+      text: string;
+      dependsOn?: string;
+      recipients?: Role[];
+      replyTo?: string;
+      independent?: boolean;
+    } & Command)
   | ({ op: "stop" | "pause" | "cancel" | "resume" | "confirm"; task: string } & Command)
   | ({ op: "steer"; task: string; text: string } & Command)
   | ({ op: "post"; text: string } & Command)
@@ -33,12 +43,25 @@ export type FeedEvent = {
   sequence?: number;
   tokens?: number;
   generation?: Generation;
+  sender?: string;
+  recipients?: Role[];
+  role?: Role;
+  replyTo?: string;
+  trigger?: string;
+  at?: number;
+  message?: string;
+  thread?: string;
 };
 export type Generation = {
   model: string;
   brief: string;
   input: string;
-  owner: "Writer";
+  owner: Role;
+  pin?: ReturnType<typeof pin>;
+  trigger?: string;
+  independent?: boolean;
+  sources?: string[];
+  rationale?: string;
   behavior: 1;
   skills: 1;
   maxTokens: number;

@@ -9,7 +9,7 @@ suggestions and trace a line back to the decision behind it.
 
 The local service saves creator messages in SQLite and serves authenticated
 requests on loopback. The Living Room follows committed turns and supports interruption.
-A local Writer is optional. Hosted generation is unavailable.
+A local model shared by five roles is optional. Hosted generation is unavailable.
 
 Consider a Writer who has just said “The bus stopped.” The creator changes the
 ending and the old request emits another sentence. The first sentence should
@@ -110,8 +110,16 @@ npm run build
 npm start -- "$HOME/.tolkito-room"
 ```
 
-Open the printed local address and enter the one-use code in that browser. Keep the terminal private. Ctrl+C closes the service. This starts in manual mode. To enable a local Writer, append your existing llama.cpp loopback URL and model name as two arguments. The [adapter](src/inference/README.md) requires streamed usage. No model is installed or downloaded.
+Open the printed local address and enter the one-use code in that browser. Keep the terminal private. Ctrl+C closes the service. This starts in manual mode. To enable local generation, append your existing llama.cpp loopback URL and model name as two arguments. The [adapter](src/inference/README.md) requires streamed usage. No model is installed or downloaded.
 
 Enter sends a message. Shift+Enter adds a line. Escape requests a stop. Partial text remains visible and a lost connection leaves the outcome uncertain. Check that the previous request ended before confirming a fresh attempt. Adjust panels, typography and contrast from Reading & layout.
 
 Run `npm run test:layer -- 04` and `npm run test:ui`. The latter requires matching Chromium, available via `npx --no-install playwright-core install chromium --only-shell` before offline testing. The scripted endpoint is confined to tests. See [browser](src/web/README.md) and [execution](src/execution/README.md).
+
+## Address a participant
+
+Select Writer, Critic, Director, Interviewer or Editor in the conversation picker for a direct assignment. In the shared room, try `@Writer @Critic propose two approaches`. With no mention the Writer answers. Each selected participant gets one turn in the same queue. A reply quotes the selected output. Check Independent to omit that output from the next prompt. Search, reading position and unsent text stay with each view until reload.
+
+Open **Inspect generation** under an answer for its trigger, model, pinned behavior version, inputs, timing and reported tokens. An unavailable value means the service lacks evidence. Role views filter one shared history. They are not private channels.
+
+Run `npm run test:layer -- 05` for routing and identity tests. The [agent contracts](src/agents/README.md) describe the version boundary.

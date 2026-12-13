@@ -525,3 +525,46 @@ select {
     transition: none;
   }
 }
+#find,
+#conversation {
+  max-width: 140px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 9px;
+}
+.message details {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.message summary {
+  cursor: pointer;
+}
+.message pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.6;
+}
+.controls {
+  flex-wrap: wrap;
+}
+#composer .controls label {
+  font-size: 12px;
+}
+@media (max-width: 740px) {
+  #project > div:first-child {
+    display: none;
+  }
+  #project .member {
+    width: 100%;
+    padding: 0;
+  }
+  #conversation,
+  #find {
+    width: 45%;
+  }
+}
