@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { address } from "../agents/address.ts";
 import { type BehaviorPin, pin } from "../agents/index.ts";
 import { compileContext } from "../context/compiler.ts";
+import { scriptInput } from "../context/script.ts";
 import { canInvite } from "../direction/index.ts";
 import { choose } from "../execution/priority.ts";
 import { checkTransfer } from "../policy/context.ts";
@@ -11,6 +12,7 @@ import type { FeedEvent, Generation, Request, Result, Scope } from "../studio/co
 import { direction } from "./direction.ts";
 import { checkFiles, editMemory, memoryView, resetPlan } from "./memory.ts";
 import { replySource, replyText } from "./reply.ts";
+import { saveScript, scriptState } from "./scripts.ts";
 
 export type Task = {
   id: string;
@@ -50,6 +52,7 @@ export type TurnCommand = Extract<
   Request,
   {
     op:
+      | "script"
       | "memory"
       | "direct"
       | "pauseRoom"
@@ -106,6 +109,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
   }
   function feed(after: number, cursor: number): Result {
     if (after > cursor) return { kind: "error", code: "conflict" };
+    const script = scriptState(db);
     const events = db
       .prepare(
         "SELECT cursor,id,type,payload,links,actor,thread FROM events WHERE cursor>? ORDER BY cursor LIMIT 64",
@@ -121,6 +125,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
           sender: String(row.actor),
           thread: String(row.thread),
           ...data,
+          ...(script && row.id === script.event ? { script: script.view } : {}),
           ...(row.type === "memory" && Number(row.cursor) === memoryView(db).cursor
             ? { memory: memoryView(db).view }
             : {}),
@@ -144,6 +149,11 @@ export function turns(db: DatabaseSync, scope: Scope) {
   const studio = direction(db, scope, append, selected, save);
   function command(req: TurnCommand): Result {
     const tasks = load();
+    if (req.op === "script") {
+      const event = randomUUID();
+      if (!saveScript(db, scope, req.action, event)) return { kind: "error", code: "conflict" };
+      return append("script", { sender: "creator", trigger: req.action.kind }, req.id, event);
+    }
     if (req.op === "memory") {
       const receipt = append("memory", {}, req.id);
       const edit = editMemory(db, req.action, JSON.stringify(scope), receipt.cursor);
@@ -352,14 +362,19 @@ export function turns(db: DatabaseSync, scope: Scope) {
       const identity = t.identity ?? selected("Writer");
       const { role, brief } = identity;
       const memory = memoryView(db);
+      const draft =
+        !t.stage && !t.invitation && (role === "Writer" || role === "Editor")
+          ? scriptState(db)?.view.history.at(-1)
+          : undefined;
+      if (draft) text = scriptInput(text, draft);
       let evidence: Generation["evidence"];
-      if (memory.view.sources.length) {
+      if (memory.view.sources.length || draft) {
         try {
           checkFiles(db, memory);
           checkTransfer(
             memory.view.sources,
             !!req.local,
-            !!(reply?.text || t.stage || t.invitation),
+            !!(draft || reply?.text || t.stage || t.invitation),
           );
           const compiled = compileContext({
             sources: memory.view.sources,
@@ -374,7 +389,8 @@ export function turns(db: DatabaseSync, scope: Scope) {
           text = compiled.text;
           if (Buffer.byteLength(text) + Buffer.byteLength(brief) > 32768) throw Error("narrow");
           const { used, omitted, tokens, reasons } = compiled;
-          evidence = { used, omitted, tokens, ...(reasons ? { reasons } : {}) };
+          if (memory.view.sources.length)
+            evidence = { used, omitted, tokens, ...(reasons ? { reasons } : {}) };
         } catch (error) {
           t.state = "blocked";
           save(tasks);
@@ -408,6 +424,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
         attempt,
         role,
         generation: {
+          ...(draft ? { scriptBase: draft.id } : {}),
           ...(evidence ? { evidence } : {}),
           model: req.model,
           brief,

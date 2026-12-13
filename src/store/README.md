@@ -43,3 +43,7 @@ Layer 05 · [Agent invitations](../agents/README.md) select scoped sessions and 
 Commit plan changes and dispatch reservations with room events. Recheck with `npm run test:layer -- 06` and `npm test`.
 
 Layer 07 · See [context](../context/README.md) for scoped evidence, revision checks and deletion tests.
+
+Layer 08 · See [script revisions](../scripts/README.md) for approved export, attribution and stale edits.
+
+Script commands commit the latest projection and a receipt in one transaction. Each revision keeps its own parent, decision or output reference, author, exact sections and rationale. The projection is capped at 240,000 serialized bytes so it fits a single feed event. A rejected write leaves the previous projection intact. Removing source evidence also clears dependent generated sections and their approvals.

@@ -21,3 +21,7 @@ Run `npm run test:layer -- 07`, then `npm test`. Include stale summaries, foreig
 ## Change impact
 
 Recheck store invalidation, agent prompts, policy and web inspection.
+
+Layer 08 · See [script revisions](../scripts/README.md) for approved export, attribution and stale edits.
+
+Writer and Editor direct requests quote the current saved draft at dispatch. Generation records carry its revision ID. A later edit leaves that original base fixed, so a reply cannot silently move to another revision.

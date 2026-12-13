@@ -25,7 +25,7 @@ export function replySource(db: DatabaseSync, scope: Scope, event: string, indep
         target.attempt,
       );
     for (const row of rows) {
-      if (typeof row.payload !== "string" || ids.length >= 128) return null;
+      if (typeof row.payload !== "string" || ids.length >= 512) return null;
       text += row.payload;
       if (Buffer.byteLength(text) > 32000) return null;
       ids.push(String(row.id));

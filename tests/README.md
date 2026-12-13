@@ -35,3 +35,5 @@ See [03](03/README.md) for local service coverage.
 06 exercises direction through commands, feed, scripted inference and Chromium. Recheck with `npm run test:layer -- 06` and `npm test`.
 
 Layer 07 · See [context](07/README.md) for scoped evidence, revision checks and deletion tests.
+
+Layer 08 · See [script revisions](../src/scripts/README.md) for approved export, attribution and stale edits.

@@ -1,3 +1,4 @@
+import { visibleContent } from "./visible.ts";
 /** A provider never owns scheduling or releases an execution slot. */
 export type Provider = {
   local?: boolean;
@@ -71,6 +72,7 @@ export function localProvider(endpoint: string, model: string): Provider {
         const reader = response.body.getReader();
         const decoder = new TextDecoder("utf-8", { fatal: true });
         let pending = "";
+        const visible = visibleContent();
         let sequence = 0;
         let receivedBytes = 0;
         let tokens: number | undefined;
@@ -102,6 +104,8 @@ export function localProvider(endpoint: string, model: string): Provider {
               if (!data) continue;
               if (data === "[DONE]") {
                 if (tokens === undefined || !finished) throw new Error("Provider outcome unknown");
+                const suffix = visible.finish();
+                if (suffix) yield { type: "delta", text: suffix, sequence: ++sequence };
                 yield { type: "done", tokens };
                 return;
               }
@@ -132,8 +136,10 @@ export function localProvider(endpoint: string, model: string): Provider {
                   typeof choice.delta.content !== "string"
                 )
                   throw new Error("Provider outcome unknown");
-                if (typeof choice.delta.content === "string" && choice.delta.content.length > 0)
-                  yield { type: "delta", text: choice.delta.content, sequence: ++sequence };
+                if (typeof choice.delta.content === "string" && choice.delta.content.length > 0) {
+                  const text = visible.push(choice.delta.content);
+                  if (text) yield { type: "delta", text, sequence: ++sequence };
+                }
               }
               if (value.usage !== undefined && value.usage !== null) {
                 if (

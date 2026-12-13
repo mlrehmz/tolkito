@@ -304,3 +304,19 @@ test("04.4 contradictory usage, tool output and text after terminal status are m
     );
   }
 });
+
+test("04.4 split reasoning tags stay out of visible script output", async (t) => {
+  const url = await endpoint(t, (_, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(
+      ["<thi", "nk>omitted", "</th", "ink>First", " line"].map((s) => frame(delta(s))).join("") +
+        frame(finish) +
+        "data: [DONE]\n\n",
+    );
+  });
+  assert.deepEqual(await collect(localProvider(url, "local").stream(input())), [
+    { type: "delta", text: "First", sequence: 1 },
+    { type: "delta", text: " line", sequence: 2 },
+    { type: "done", tokens: 12 },
+  ]);
+});

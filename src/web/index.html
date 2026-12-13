@@ -82,7 +82,32 @@
       <button id="latest" type="button" hidden>New messages · Jump to latest ↓</button>
       <form id="composer"><label class="sr-only" for="direction">Direction</label><textarea id="direction" dir="auto" rows="2" maxlength="8192" placeholder="Address a role with @ or send to Writer"></textarea><div class="controls"><select id="mode" aria-label="Message action"><option value="send">Ask team</option><option value="post">Save a note</option></select><label><input id="independent" type="checkbox"> Independent</label><button id="reply" hidden type="button">Clear reply</button><button id="send" type="submit" class="primary" disabled>Send ↑</button></div><small>Enter to send · Shift + Enter for a new line</small></form>
     </section>
-    <section id="draft" class="panel" aria-labelledby="draftTitle"><div class="bar"><h2 id="draftTitle">Turn output</h2><small id="outputState">No turn yet</small></div><div class="paper"><p id="output" dir="auto">Your agent’s committed text will appear here.</p><p class="hint">Partial text stays visible after interruption. This panel follows the latest turn.</p></div></section>
+    <section id="draft" class="panel" aria-labelledby="draftTitle">
+      <div class="bar"><h2 id="draftTitle">Script</h2><small id="scriptState" role="status">No script yet</small></div>
+      <section id="script" aria-label="Script workspace">
+        <p id="scriptDecision">Finish a room decision before creating a script.</p>
+        <form id="scriptForm">
+          <label>Hook <textarea id="scriptHook" dir="auto" rows="3" maxlength="8192"></textarea></label>
+          <label>Body <textarea id="scriptBody" dir="auto" rows="5" maxlength="8192"></textarea></label>
+          <label>Ending <textarea id="scriptEnding" dir="auto" rows="3" maxlength="8192"></textarea></label>
+          <label>Reason for script change <input id="scriptReason" maxlength="1024" required></label>
+          <label>Script section <select id="scriptSection"><option value="hook">Hook</option><option value="body">Body</option><option value="ending">Ending</option></select></label>
+          <div class="direction-actions"><button id="scriptCreate" type="button">Create script</button><button id="scriptSave" type="submit">Save section</button><button id="scriptApprove" type="button">Approve current revision</button></div>
+        </form>
+        <p id="scriptNotice" role="status"></p>
+        <label>Compare revision <select id="scriptBase"></select></label>
+        <div class="direction-actions"><button id="scriptLoad" type="button">Load revision into editor</button><button id="scriptRestore" type="button">Restore revision</button></div>
+        <details id="scriptDiff"><summary>Compare selected revision with current draft</summary><div id="scriptComparison"></div></details>
+        <label>Completed proposal source <select id="scriptSource"><option value="">Select Writer or Editor output</option></select></label>
+        <button id="scriptPropose" type="button">Propose section from output</button>
+        <section id="scriptProposals" aria-label="Script proposals"></section>
+        <details><summary>Version history</summary><ol id="scriptHistory"></ol></details>
+        <label>Approved export revision <select id="scriptExportRevision"></select></label>
+        <button id="scriptExport" type="button">Export approved text</button>
+        <label>Exported spoken text <textarea id="scriptExportText" dir="auto" rows="5" readonly></textarea></label>
+        <details class="turn-output"><summary>Latest turn output · <span id="outputState">No turn yet</span></summary><p id="output" dir="auto">Your agent’s committed text will appear here.</p><p class="hint">Partial text stays visible after interruption.</p></details>
+      </section>
+    </section>
     <button id="projectSplit" class="grip horizontal" type="button" aria-label="Resize project" title="Drag or use arrow keys to resize project"></button>
     <button id="split" class="grip" type="button" aria-label="Resize conversation and output" title="Drag or use arrow keys to resize conversation and output"></button>
   </main>
