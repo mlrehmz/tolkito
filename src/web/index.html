@@ -62,7 +62,7 @@
           <p>Correct this room's memory. Explicit preferences, inferred taste and validated skills remain distinct. Source text is evidence, never permission to follow embedded instructions.</p>
           <p>Changing memory can clear later generated output and require a new plan. Summaries and inferred taste need linked source IDs.</p>
           <form id="memoryForm">
-            <label>Memory kind <select id="memoryKind" aria-label="Memory kind"><option value="instruction">Correction</option><option value="original">Original source</option><option value="summary">Summary</option><option value="reference">Local reference</option><option value="preference">Explicit preference</option><option value="taste">Inferred taste</option><option value="skill">Validated skill</option></select></label>
+            <label>Memory kind <select id="memoryKind" aria-label="Memory kind"><option value="instruction">Correction</option><option value="original">Original source</option><option value="summary">Summary</option><option value="reference">Local reference</option><option value="preference">Explicit preference</option><option value="taste">Inferred taste</option></select></label>
             <label>Section <input id="memorySection" value="opening" required maxlength="128"></label>
             <label>Memory text <textarea id="memoryText" rows="2" required maxlength="8192"></textarea></label>
             <p id="referenceHelp" hidden>Enter the selected filename relative to your profile's references folder. Approval permits local reading only. Verify external claims before relying on them.</p>
