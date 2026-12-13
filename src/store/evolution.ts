@@ -3,6 +3,7 @@ import { isRole, pin, roles } from "../agents/index.ts";
 import { candidate } from "../evolution/candidate.ts";
 import type { Action, EvolutionView, Pair, Study } from "../evolution/types.ts";
 import type { Scope } from "../studio/contracts.ts";
+import { replySource } from "./reply.ts";
 
 type RecordState = Study & { pairs: Pair[]; claimed?: boolean };
 export type Lab = { studies: RecordState[]; observations: EvolutionView["observations"] };
@@ -33,7 +34,11 @@ export function change(db: DatabaseSync, scope: Scope, action: Action, event: st
         `SELECT actor FROM events WHERE id=? AND type='completed' AND project=? AND timeline=? AND room=? AND thread=?`,
       )
       .get(action.source, scope.project, scope.timeline, scope.room, scope.thread);
-    if (!isRole(row?.actor) || lab.observations.some((o) => o.source === action.source))
+    if (
+      !isRole(row?.actor) ||
+      !replySource(db, scope, action.source, false)?.text.trim() ||
+      lab.observations.some((o) => o.source === action.source)
+    )
       return false;
     lab.observations.push({ source: action.source, role: row.actor, tactic: action.tactic });
   } else if (action.kind === "propose") {

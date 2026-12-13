@@ -144,7 +144,7 @@ export function evolutionControls(
       if (study.status === "authorized")
         act("Run authorized local comparison", { kind: "run", id: study.id }, false);
       if (study.status !== "disposed")
-        act("Dispose experiment", { kind: "dispose", id: study.id }, study.status === "running");
+        act("Dispose experiment", { kind: "dispose", id: study.id }, false);
       studies.append(section);
     }
     if (!next.studies.length) studies.textContent = "No experimental proposals.";
@@ -230,7 +230,11 @@ export function evolutionControls(
         option(source, event.event, `${event.role} · ${event.event}`);
         option(author, event.event, `${event.role} · ${event.event}`);
       }
-      if (event.type === "evolution" && root.dataset.loaded === "true")
+      if (
+        event.type === "evolution" &&
+        root.dataset.loaded === "true" &&
+        !notice.textContent?.startsWith("Saved.")
+      )
         notice.textContent =
           "Experiment metadata changed. Refresh to inspect current consent and status.";
     },
