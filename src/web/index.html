@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tolkito · Living Room</title>
+  <link rel="stylesheet" href="/room.css">
+</head>
+<body>
+  <header><a class="logo" href="/">◒ Tolkito</a><span>Living Room</span><button type="button" id="layout" popovertarget="preferences">Reading &amp; layout</button></header>
+  <div popover id="preferences">
+    <h2>Make room for your work</h2>
+    <label>Project <input id="projectView" type="checkbox" checked></label>
+    <label>Conversation <input id="roomView" type="checkbox" checked></label>
+    <label>Output <input id="draftView" type="checkbox" checked></label>
+    <label>Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label>Reading font <select id="face"><option value="system-ui">Sans</option><option value="Georgia, serif">Serif</option></select></label>
+    <label>Text size <input id="size" type="range" min="100" max="150" value="100" step="5"></label>
+    <label>Panel opacity <input id="alpha" type="range" min="70" max="100" value="100"></label>
+    <button id="restore" type="button">Restore defaults</button>
+  </div>
+  <section id="access" aria-labelledby="accessTitle">
+    <h1 id="accessTitle">Open your writing room</h1>
+    <p>Use the one-time access code from your local service.</p>
+    <form id="connectForm"><label>Access code <input id="bootstrap" type="password" autocomplete="off" required></label><button class="primary" type="submit">Open room</button></form>
+    <p id="accessNotice" role="status"></p>
+  </section>
+  <main id="workspace" hidden>
+    <aside id="project"><div><small>Local workspace</small><h1>Your writing room</h1><p>One Writer, your direction.</p></div><div class="member"><span class="avatar" aria-hidden="true">W</span><span><b>Writer</b><small id="writerState">Ready</small></span></div></aside>
+    <div id="tabs" role="tablist" aria-label="Room panels" hidden><button id="roomTab" type="button" role="tab" aria-selected="true">Conversation</button><button id="draftTab" type="button" role="tab" aria-selected="false">Output</button></div>
+    <section id="room" class="panel" aria-labelledby="roomTitle">
+      <div class="bar"><h2 id="roomTitle">Conversation</h2><div class="actions"><button id="queue" type="button" hidden>Pause queue</button><button id="reconnect" type="button" hidden>Reconnect</button><button id="stop" type="button" disabled>Stop <kbd>Esc</kbd></button></div></div>
+      <p id="notice" role="status" aria-live="polite" aria-atomic="true">Connecting…</p>
+      <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: The history is a scrollable reading region requiring keyboard access. -->
+      <section id="feed" aria-label="Room history" tabindex="0"></section>
+      <button id="latest" type="button" hidden>New messages · Jump to latest ↓</button>
+      <form id="composer"><label class="sr-only" for="direction">Direction</label><textarea id="direction" dir="auto" rows="2" maxlength="8192" placeholder="What should the Writer try?"></textarea><div class="controls"><select id="mode" aria-label="Message action"><option value="send">Ask Writer</option><option value="post">Save a note</option></select><button id="send" type="submit" class="primary" disabled>Send ↑</button></div><small>Enter to send · Shift + Enter for a new line</small></form>
+    </section>
+    <section id="draft" class="panel" aria-labelledby="draftTitle"><div class="bar"><h2 id="draftTitle">Turn output</h2><small id="outputState">No turn yet</small></div><div class="paper"><p id="output" dir="auto">Your Writer’s committed text will appear here.</p><p class="hint">Partial text stays visible after interruption. This panel follows the latest Writer turn.</p></div></section>
+    <button id="projectSplit" class="grip horizontal" type="button" aria-label="Resize project" title="Drag or use arrow keys to resize project"></button>
+    <button id="split" class="grip" type="button" aria-label="Resize conversation and output" title="Drag or use arrow keys to resize conversation and output"></button>
+  </main>
+  <script type="module" src="/room.js"></script>
+</body>
+</html>

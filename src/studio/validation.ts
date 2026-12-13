@@ -26,9 +26,10 @@ function scope(value: unknown): value is Scope {
 function cursor(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
-export function parseRequest(input: unknown): Request | null {
+export function parseRequest(input: unknown): Request | { op: "capabilities" } | null {
   if (!record(input)) return null;
   const { op } = input;
+  if (op === "capabilities" && only(input, "op")) return { op };
   if (op === "open" && only(input, "op")) return { op };
   if (
     op === "backup" &&
@@ -42,6 +43,8 @@ export function parseRequest(input: unknown): Request | null {
   const { id, expected, text } = input;
   const { project, timeline, room, thread } = input.scope;
   const target = { project, timeline, room, thread };
+  if (op === "feed" && only(input, "op", "scope", "after") && cursor(input.after))
+    return { op, scope: target, after: input.after };
   if (op === "read" && only(input, "op", "scope", "limit", "before")) {
     const { limit, before } = input;
     if (limit !== undefined && (!cursor(limit) || limit < 1 || limit > 100)) return null;
@@ -56,6 +59,8 @@ export function parseRequest(input: unknown): Request | null {
   if (op === "preview" && identifier(input.event) && only(input, "op", "scope", "event"))
     return { op, scope: target, event: input.event };
   if (!identifier(id) || !cursor(expected)) return null;
+  if ((op === "pauseRoom" || op === "resumeRoom") && only(input, "op", "scope", "id", "expected"))
+    return { op, id, expected, scope: target };
   if (
     op === "delete" &&
     input.confirm === true &&
@@ -63,6 +68,40 @@ export function parseRequest(input: unknown): Request | null {
     only(input, "op", "scope", "id", "expected", "event", "confirm")
   )
     return { op, scope: target, id, expected, event: input.event, confirm: true };
+  if (
+    (op === "stop" || op === "pause" || op === "cancel" || op === "resume" || op === "confirm") &&
+    identifier(input.task) &&
+    only(input, "op", "scope", "id", "expected", "task")
+  )
+    return { op, id, scope: target, expected, task: input.task };
+  if (
+    (op === "send" || op === "steer") &&
+    typeof text === "string" &&
+    Buffer.byteLength(text) <= 32000 &&
+    !text.includes("\0") &&
+    Buffer.from(text).toString() === text &&
+    text.trim()
+  ) {
+    if (
+      op === "send" &&
+      only(input, "op", "scope", "id", "expected", "text", "dependsOn") &&
+      (input.dependsOn === undefined || identifier(input.dependsOn))
+    )
+      return {
+        op,
+        id,
+        scope: target,
+        expected,
+        text,
+        ...(input.dependsOn ? { dependsOn: input.dependsOn } : {}),
+      };
+    if (
+      op === "steer" &&
+      only(input, "op", "scope", "id", "expected", "text", "task") &&
+      identifier(input.task)
+    )
+      return { op, id, scope: target, expected, text, task: input.task };
+  }
   if (
     op === "post" &&
     only(input, "op", "scope", "id", "expected", "text") &&

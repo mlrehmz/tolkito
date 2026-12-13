@@ -1,11 +1,13 @@
+import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { localPolicy } from "../policy/local.ts";
-import type { Result } from "../studio/contracts.ts";
+import { serveFeed, type TransportApplication } from "./feed.ts";
 
 export type LocalTransport = {
   origin: string;
   token: string;
   bootstrap: string;
+  revoke(): void;
   close(): Promise<void>;
 };
 
@@ -34,9 +36,7 @@ async function body(request: IncomingMessage): Promise<unknown> {
 }
 
 /** The transport cannot select a profile or bypass the application's command boundary. */
-export async function listen(app: {
-  execute(request: unknown): Promise<Result>;
-}): Promise<LocalTransport> {
+export async function listen(app: TransportApplication): Promise<LocalTransport> {
   const server = createServer();
   server.headersTimeout = 5_000;
   server.requestTimeout = 10_000;
@@ -52,12 +52,47 @@ export async function listen(app: {
     throw new Error("Loopback binding failed");
   const origin = `http://127.0.0.1:${address.port}`;
   const policy = localPolicy(origin);
+  const feeds = new Set<ServerResponse>();
   server.on("request", (request, response) => {
     void (async () => {
       if (!policy.trusted(request)) return reply(response, 403, { kind: "error", code: "denied" });
-      if (request.method !== "POST" || !["/api", "/bootstrap"].includes(request.url ?? ""))
+      const assets: Record<string, [string, string]> = {
+        "/": ["index.html", "text/html; charset=utf-8"],
+        "/layout.js": ["layout.js", "text/javascript; charset=utf-8"],
+        "/stream.js": ["stream.js", "text/javascript; charset=utf-8"],
+        "/room.js": ["room.js", "text/javascript; charset=utf-8"],
+        "/room.css": ["room.css", "text/css; charset=utf-8"],
+      };
+      const asset = assets[request.url ?? ""];
+      if (request.method === "GET" && asset) {
+        try {
+          const content = await readFile(new URL(`../web/${asset[0]}`, import.meta.url));
+          response.writeHead(200, {
+            "Content-Type": asset[1],
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy":
+              "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+          });
+          return response.end(content);
+        } catch {
+          return reply(response, 404, { kind: "error", code: "invalid" });
+        }
+      }
+      if (
+        request.method !== "POST" ||
+        !["/api", "/bootstrap", "/session", "/feed"].includes(request.url ?? "")
+      )
         return reply(response, 404, { kind: "error", code: "invalid" });
-      if (request.url === "/api" && !policy.authorized(request))
+      if (request.url === "/session") {
+        const csrf = policy.resume(request);
+        return reply(
+          response,
+          csrf ? 200 : 403,
+          csrf ? { csrf } : { kind: "error", code: "denied" },
+        );
+      }
+      if (request.url !== "/bootstrap" && !policy.authorized(request))
         return reply(response, 403, { kind: "error", code: "denied" });
       let input: unknown;
       try {
@@ -75,6 +110,21 @@ export async function listen(app: {
         response.setHeader("Set-Cookie", session.cookie);
         return reply(response, 200, { csrf: session.csrf });
       }
+      if (request.url === "/feed") {
+        if (feeds.size >= 8) return reply(response, 503, { kind: "error", code: "unavailable" });
+        feeds.add(response);
+        response.once("close", () => feeds.delete(response));
+        const result = await serveFeed(app, input, response, () => policy.authorized(request));
+        if (result) {
+          feeds.delete(response);
+          reply(
+            response,
+            ({ invalid: 400, denied: 403, conflict: 409, unavailable: 503 } as const)[result.code],
+            result,
+          );
+        }
+        return;
+      }
       if (input !== null && typeof input === "object" && "op" in input && input.op === "backup")
         return reply(response, 403, { kind: "error", code: "denied" });
       const result = await app.execute(input);
@@ -83,12 +133,22 @@ export async function listen(app: {
           ? 200
           : ({ invalid: 400, denied: 403, conflict: 409, unavailable: 503 } as const)[result.code];
       reply(response, status, result);
-    })().catch(() => reply(response, 503, { kind: "error", code: "unavailable" }));
+    })().catch(() => {
+      if (response.headersSent) response.destroy();
+      else reply(response, 503, { kind: "error", code: "unavailable" });
+    });
   });
   return {
     origin,
     token: policy.token,
     bootstrap: policy.bootstrap,
+    revoke() {
+      policy.revoke();
+      for (const feed of feeds) {
+        if (feed.headersSent) feed.end();
+        else reply(feed, 403, { kind: "error", code: "denied" });
+      }
+    },
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));

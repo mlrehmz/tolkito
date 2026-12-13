@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import type { Message, Request, Result, Scope } from "../studio/contracts.ts";
+import { type Internal, type Outcome, type TurnCommand, turns } from "./turns.ts";
 
 const dir = String(workerData.dir);
 const path = join(dir, "room.sqlite");
@@ -82,6 +83,11 @@ function initialize() {
     synchronizeDeletions();
     db.prepare("INSERT OR REPLACE INTO metadata VALUES('recoveryHold','true')").run();
   }
+  if (!restoreSource && db.prepare("SELECT 1 FROM metadata WHERE key='tasks'").get()) {
+    db.exec("BEGIN IMMEDIATE");
+    turns(db, scope).recover();
+    db.exec("COMMIT");
+  }
 }
 
 function head() {
@@ -159,7 +165,7 @@ function synchronizeDeletions() {
     throw error;
   }
 }
-function command(request: Extract<Request, { op: "post" | "delete" }>): Result {
+function command(request: TurnCommand | Extract<Request, { op: "post" | "delete" }>): Result {
   const old = db
     .prepare("SELECT fingerprint,event,cursor FROM receipts WHERE command=?")
     .get(request.id);
@@ -169,7 +175,25 @@ function command(request: Extract<Request, { op: "post" | "delete" }>): Result {
     if (old.fingerprint !== fingerprint(request)) return { kind: "error", code: "conflict" };
     return { kind: "receipt", event: String(old.event), cursor: Number(old.cursor) };
   }
-  if (request.expected !== head()) return { kind: "error", code: "conflict" };
+  const currentHead = head();
+  if (request.expected !== currentHead) {
+    // An unseen suffix of this attempt's text cannot invalidate a stop.
+    const control =
+      request.op === "stop" ||
+      request.op === "pause" ||
+      request.op === "cancel" ||
+      request.op === "steer";
+    if (
+      !control ||
+      request.expected > currentHead ||
+      db
+        .prepare(
+          "SELECT 1 FROM events WHERE cursor>? AND (type!='batch' OR json_extract(links,'$.task') IS NOT ?) LIMIT 1",
+        )
+        .get(request.expected, request.task)
+    )
+      return { kind: "error", code: "conflict" };
+  }
   if (request.op === "delete") {
     const target = db
       .prepare("SELECT id FROM events WHERE id=? AND type='message' AND payload IS NOT NULL")
@@ -178,6 +202,18 @@ function command(request: Extract<Request, { op: "post" | "delete" }>): Result {
   }
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (request.op !== "post" && request.op !== "delete") {
+      const result = turns(db, scope).command(request);
+      if (result.kind === "receipt")
+        db.prepare("INSERT INTO receipts VALUES(?,?,?,?)").run(
+          request.id,
+          fingerprint(request),
+          result.event,
+          result.cursor,
+        );
+      db.exec(result.kind === "receipt" ? "COMMIT" : "ROLLBACK");
+      return result;
+    }
     const event = randomUUID();
     if (request.op === "delete") {
       redactMessage(request.event);
@@ -243,13 +279,31 @@ async function createBackup(destination: string): Promise<Result> {
     await rm(staging, { force: true, recursive: true });
   }
 }
-async function execute(request: Request): Promise<Result> {
-  if (blocked && request.op !== "read" && request.op !== "open" && request.op !== "preview")
+async function execute(request: Request | Internal): Promise<Outcome> {
+  if (
+    blocked &&
+    request.op !== "feed" &&
+    request.op !== "read" &&
+    request.op !== "open" &&
+    request.op !== "preview"
+  )
     return { kind: "error", code: "unavailable" };
   try {
     synchronizeDeletions();
     if (request.op === "open") return { kind: "room", scope, cursor: head() };
-    if (restoreSource && request.op !== "read") return { kind: "error", code: "denied" };
+    if (restoreSource && request.op !== "read" && request.op !== "feed")
+      return { kind: "error", code: "denied" };
+    if (request.op === "claim" || request.op === "publish" || request.op === "finish") {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = turns(db, scope).internal(request);
+        db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    }
     if (request.op === "backup") {
       // Backup reads the live database. Only the destination is being written.
       try {
@@ -259,7 +313,8 @@ async function execute(request: Request): Promise<Result> {
       }
     }
     if (!sameScope(request.scope)) return { kind: "error", code: "denied" };
-    if (request.op === "post" || request.op === "delete") return command(request);
+    if (request.op === "feed") return turns(db, scope).feed(request.after, head());
+    if ("id" in request) return command(request);
     if (request.op === "preview") {
       if (
         !db
@@ -291,19 +346,22 @@ async function execute(request: Request): Promise<Result> {
 
 try {
   initialize();
-  parentPort?.postMessage({ ready: true });
+  parentPort?.postMessage({ ready: true, readOnly: !!restoreSource });
   let queue = Promise.resolve();
-  parentPort?.on("message", (message: { id: number; request: Request; close?: boolean }) => {
-    queue = queue.then(async () => {
-      if (message.close) {
-        db.close();
-        owner.close();
-        parentPort?.close();
-        return;
-      }
-      parentPort?.postMessage({ id: message.id, result: await execute(message.request) });
-    });
-  });
+  parentPort?.on(
+    "message",
+    (message: { id: number; request: Request | Internal; close?: boolean }) => {
+      queue = queue.then(async () => {
+        if (message.close) {
+          db.close();
+          owner.close();
+          parentPort?.close();
+          return;
+        }
+        parentPort?.postMessage({ id: message.id, result: await execute(message.request) });
+      });
+    },
+  );
 } catch {
   parentPort?.postMessage({ error: "Profile schema or storage unavailable" });
   parentPort?.close();

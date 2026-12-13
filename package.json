@@ -12,11 +12,14 @@
     "test": "node --experimental-strip-types run-tests.ts",
     "test:layer": "node --experimental-strip-types run-tests.ts --layer",
     "privacy": "node --experimental-strip-types privacy.ts && node --experimental-strip-types package-check.ts",
-    "check:comparison": "tsc -p labs/durability/comparison && tsc -p labs/durability/comparison --exactOptionalPropertyTypes --skipLibCheck"
+    "check:comparison": "tsc -p labs/durability/comparison && tsc -p labs/durability/comparison --exactOptionalPropertyTypes --skipLibCheck",
+    "test:ui": "npm run build && node tests/04/ui.cjs",
+    "start": "node dist/app/start.js"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@types/node": "22.20.8",
+    "playwright-core": "1.65.2",
     "typescript": "7.0.2"
   }
 }

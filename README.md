@@ -8,8 +8,8 @@ suggestions and trace a line back to the decision behind it.
 ## Current scope
 
 The local service saves creator messages in SQLite and serves authenticated
-requests on loopback. The browser designs below still use scripted data.
-The service does not run inference.
+requests on loopback. The Living Room follows committed turns and supports interruption.
+A local Writer is optional. Hosted generation is unavailable.
 
 Consider a Writer who has just said “The bus stopped.” The creator changes the
 ending and the old request emits another sentence. The first sentence should
@@ -100,3 +100,18 @@ try {
 
 See the [transport](src/app/README.md), [command shapes](src/studio/README.md)
 and [backup and restore restrictions](src/store/README.md).
+
+## Open the Living Room
+
+Use a private terminal and a new directory outside this checkout.
+
+```sh
+npm run build
+npm start -- "$HOME/.tolkito-room"
+```
+
+Open the printed local address and enter the one-use code in that browser. Keep the terminal private. Ctrl+C closes the service. This starts in manual mode. To enable a local Writer, append your existing llama.cpp loopback URL and model name as two arguments. The [adapter](src/inference/README.md) requires streamed usage. No model is installed or downloaded.
+
+Enter sends a message. Shift+Enter adds a line. Escape requests a stop. Partial text remains visible and a lost connection leaves the outcome uncertain. Check that the previous request ended before confirming a fresh attempt. Adjust panels, typography and contrast from Reading & layout.
+
+Run `npm run test:layer -- 04` and `npm run test:ui`. The latter requires matching Chromium, available via `npx --no-install playwright-core install chromium --only-shell` before offline testing. The scripted endpoint is confined to tests. See [browser](src/web/README.md) and [execution](src/execution/README.md).

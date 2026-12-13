@@ -2,6 +2,12 @@ export type Scope = { project: string; timeline: string; room: string; thread: s
 export type Command = { id: string; scope: Scope; expected: number };
 export type Request =
   | { op: "open" }
+  | { op: "feed"; scope: Scope; after: number }
+  | ({ op: "pauseRoom" } & Command)
+  | ({ op: "resumeRoom" } & Command)
+  | ({ op: "send"; text: string; dependsOn?: string } & Command)
+  | ({ op: "stop" | "pause" | "cancel" | "resume" | "confirm"; task: string } & Command)
+  | ({ op: "steer"; task: string; text: string } & Command)
   | ({ op: "post"; text: string } & Command)
   | ({ op: "delete"; event: string; confirm: true } & Command)
   | { op: "preview"; scope: Scope; event: string }
@@ -9,9 +15,33 @@ export type Request =
   | { op: "backup"; destination: string };
 export type Message = { event: string; cursor: number; sender: string; text: string };
 export type Result =
+  | { kind: "capabilities"; writer: boolean; readOnly?: true }
+  | { kind: "feed"; cursor: number; events: FeedEvent[] }
   | { kind: "room"; scope: Scope; cursor: number }
   | { kind: "receipt"; event: string; cursor: number }
   | { kind: "page"; messages: Message[]; cursor: number }
   | { kind: "impact"; event: string; activeCopies: number; backupRetention: "possible" }
   | { kind: "backup" }
   | { kind: "error"; code: "invalid" | "denied" | "conflict" | "unavailable" };
+export type FeedEvent = {
+  event: string;
+  cursor: number;
+  type: string;
+  task?: string;
+  attempt?: string;
+  text?: string;
+  sequence?: number;
+  tokens?: number;
+  generation?: Generation;
+};
+export type Generation = {
+  model: string;
+  brief: string;
+  input: string;
+  owner: "Writer";
+  behavior: 1;
+  skills: 1;
+  maxTokens: number;
+  scope: Scope;
+  target: number;
+};
