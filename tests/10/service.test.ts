@@ -741,3 +741,25 @@ test("10.3 changing the project's pin preserves an independently frozen comparis
     await delay(10);
   assert.equal((await inspect(r)).studies.find((s) => s.id === id)?.status, "sealed");
 });
+
+test("10.5 claim-time quarantine returns a blocked studio plan to approval", async (t) => {
+  const r = await room(t, scripted([]));
+  const id = await sealed(r);
+  await judge(r, id);
+  await action(r, { kind: "promote", id, base: 1, candidate: 2, reason: "Release" });
+  await action(r, { kind: "activate", role: "Writer", version: 2, expected: 1, reason: "Adopt" });
+  await action(r, { kind: "quarantine", role: "Writer", version: 2, reason: "Confirmed issue" });
+  const brief = {
+    format: "Short",
+    intent: "Surprise",
+    audience: "Gardeners",
+    constraints: "30 seconds",
+  };
+  await r.issue({ action: { kind: "brief", brief, limit: 10 } });
+  const latest = async () => (await r.feed()).findLast((e) => e.direction)?.direction;
+  const pending = (await latest())?.pending;
+  assert(pending);
+  await r.issue({ action: { kind: "accept", id: pending.id } });
+  await r.until("stale");
+  assert((await latest())?.pending);
+});

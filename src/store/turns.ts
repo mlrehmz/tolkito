@@ -401,7 +401,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
         return idle;
       const study = claimStudy(db);
       if (study) return { kind: "comparison", study };
-      const state = studio.load();
+      let state = studio.load();
       const streak = Number(
         db.prepare("SELECT value FROM metadata WHERE key='humanStreak'").get()?.value ?? 0,
       );
@@ -413,6 +413,13 @@ export function turns(db: DatabaseSync, scope: Scope) {
           .map((task) => task.id),
       );
       if (unavailable.size) {
+        if (tasks.some((task) => task.stage && unavailable.has(task.id))) {
+          for (const task of tasks)
+            if (task.stage && task.state === "queued") unavailable.add(task.id);
+          resetPlan(db);
+          state = studio.load();
+          if (state) append("direction", { direction: state.view });
+        }
         includeDependents(tasks, unavailable);
         for (const task of tasks)
           if (unavailable.has(task.id)) {
