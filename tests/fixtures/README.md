@@ -1,0 +1,25 @@
+# Synthetic inputs
+
+## Responsibility
+
+Reusable public examples starting with [F1](interruption/README.md). Exclude private profiles and blind evaluation sets.
+
+## Interface
+
+Consumers replay named inputs and check independently written expected outcomes.
+
+## Dependencies
+
+Static data only. No runtime or generated expectations.
+
+## State and privacy
+
+Keep original examples immutable. Reset by discarding the test-owned profile.
+
+## Verification
+
+Run `npm run test:layer -- 01` for interruption and late text, then `npm run check` and `npm test`.
+
+## Change impact
+
+Version changes require rerunning all affected candidate comparisons and [tests](../README.md).

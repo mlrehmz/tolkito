@@ -20,7 +20,7 @@ AGENTS.md
 /profiles/
 /coverage/
 /test-results/
-node_modules/
+node_modules
 dist/
 *.tsbuildinfo
 *.tgz

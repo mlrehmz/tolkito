@@ -1,0 +1,21 @@
+{
+  "name": "tolkito",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "README.md"
+  ],
+  "scripts": {
+    "check": "tsc --noEmit && biome check --error-on-warnings labs tests *.ts",
+    "test": "node --experimental-strip-types run-tests.ts",
+    "test:layer": "node --experimental-strip-types run-tests.ts --layer",
+    "privacy": "node --experimental-strip-types privacy.ts && node --experimental-strip-types package-check.ts",
+    "check:comparison": "tsc -p labs/durability/comparison && tsc -p labs/durability/comparison --exactOptionalPropertyTypes --skipLibCheck"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "22.20.8",
+    "typescript": "7.0.2"
+  }
+}

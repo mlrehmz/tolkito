@@ -1,0 +1,25 @@
+# Verification
+
+## Responsibility
+
+Deterministic public contract checks. [Layer 01](01/README.md) owns recovery and interruption.
+
+## Interface
+
+Run from the root. Missing cases and failed assertions must fail the command.
+
+## Dependencies
+
+Node test runner and [fixtures](fixtures/README.md). No live providers or hidden database queries.
+
+## State and privacy
+
+Each case owns a temporary directory and its child. Never interrupt other processes.
+
+## Verification
+
+Run `npm run test:layer -- 01` for process loss and storage faults, then `npm run check` and `npm test`.
+
+## Change impact
+
+Keep [lab](../labs/README.md) seams and fixture expectations synchronized with case selection.
