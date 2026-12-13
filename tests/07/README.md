@@ -1,0 +1,23 @@
+## Responsibility
+
+Exercise generation, inspection and correction using disposable profiles and scripted adapters only. Covers 07.1–07.5.
+
+## Interface
+
+Room callers select authorized revisions, inspect reasons and omissions, or receive clarification and narrowing requests.
+
+## Dependencies
+
+Use scoped studio contracts and local lexical retrieval. No provider calls or global search.
+
+## State and privacy
+
+The creator controls taste and local reference access. Recheck revisions, cutoff, index freshness and transfer permissions before use.
+
+## Verification
+
+Run `npm run test:layer -- 07`, then `npm test`. Include stale summaries, foreign projects and revoked references.
+
+## Change impact
+
+Recheck store invalidation, agent prompts, policy and web inspection.

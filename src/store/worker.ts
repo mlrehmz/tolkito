@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import type { Message, Request, Result, Scope } from "../studio/contracts.ts";
+import { clearDerived } from "./memory.ts";
 import { type Internal, type Outcome, type TurnCommand, turns } from "./turns.ts";
 
 const dir = String(workerData.dir);
@@ -276,6 +277,8 @@ async function createBackup(destination: string): Promise<Result> {
         "PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; BEGIN IMMEDIATE",
       );
       const put = image.prepare("INSERT OR REPLACE INTO metadata VALUES(?,?)");
+      clearDerived(image);
+      image.exec("DELETE FROM metadata WHERE key='memory'");
       put.run("restoreSource", dir);
       put.run("restoreScope", JSON.stringify(scope));
       put.run("recoveryHold", "true");

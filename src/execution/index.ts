@@ -90,7 +90,11 @@ export function scheduler(store: Store, provider: Provider) {
     try {
       while (!closed) {
         pending = false;
-        const claim = await store.internal({ op: "claim", model: provider.model });
+        const claim = await store.internal({
+          op: "claim",
+          model: provider.model,
+          ...(provider.local === true ? { local: true } : {}),
+        });
         if (closed) break;
         if (claim.kind === "claim") await run(claim);
         else if (!pending) break;
@@ -103,6 +107,9 @@ export function scheduler(store: Store, provider: Provider) {
     wake() {
       pending = true;
       void pump();
+    },
+    invalidateMemory(cursor: number) {
+      if (active && cursor > active.cursor) active.controller.abort();
     },
     invalidateStudio(cursor: number) {
       if (active?.task.startsWith("studio-") && cursor > active.cursor) active.controller.abort();

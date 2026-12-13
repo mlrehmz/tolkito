@@ -35,6 +35,10 @@ export async function openApp(
             ? await store.execute(request)
             : { kind: "error", code: "invalid" };
       if (request && result.kind === "receipt") {
+        if (request.op === "memory") {
+          runner?.invalidateMemory(result.cursor);
+          runner?.wake();
+        }
         if (request.op === "direct" && replacesWork(request.action))
           runner?.invalidateStudio(result.cursor);
         if (

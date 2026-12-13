@@ -680,3 +680,38 @@ select {
   min-width: 0;
   max-width: 100%;
 }
+#memory {
+  flex: none;
+  max-height: 55%;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  padding: 4px 6%;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#memoryBody :is(form, label) {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px;
+}
+#memory :is(input:not([type="checkbox"]), textarea, select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+#memory pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+#memorySources > section {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+#memory #memorySettings label {
+  display: block;
+}

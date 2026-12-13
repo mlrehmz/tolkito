@@ -31,3 +31,5 @@ Explicit recipients take priority over replies, then mentions, then the Writer d
 ## Studio direction · 06
 
 Plan owners reuse pinned identities, including temporary assignments. Recheck with `npm run test:layer -- 06` and `npm test`.
+
+Layer 07 · See [context](../context/README.md) for scoped evidence, revision checks and deletion tests.

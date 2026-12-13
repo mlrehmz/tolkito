@@ -1,10 +1,13 @@
 import type { pin, Role } from "../agents/index.ts";
+import type { CompiledContext } from "../context/compiler.ts";
+import type { MemoryAction, MemoryView } from "../context/types.ts";
 import type { DirectionAction, DirectionView } from "../direction/types.ts";
 
 export type { Role };
 export type Scope = { project: string; timeline: string; room: string; thread: string };
 export type Command = { id: string; scope: Scope; expected: number };
 export type Request =
+  | ({ op: "memory"; action: MemoryAction } & Command)
   | ({ op: "direct"; action: DirectionAction } & Command)
   | { op: "open" }
   | { op: "feed"; scope: Scope; after: number }
@@ -36,6 +39,7 @@ export type Result =
   | { kind: "backup" }
   | { kind: "error"; code: "invalid" | "denied" | "conflict" | "unavailable" };
 export type FeedEvent = {
+  memory?: MemoryView;
   direction?: DirectionView;
   event: string;
   cursor: number;
@@ -56,6 +60,7 @@ export type FeedEvent = {
   thread?: string;
 };
 export type Generation = {
+  evidence?: Omit<CompiledContext, "text">;
   model: string;
   brief: string;
   input: string;

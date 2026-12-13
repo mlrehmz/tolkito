@@ -1,8 +1,35 @@
 import { isAbsolute } from "node:path";
 import { isRole } from "../agents/index.ts";
+import type { MemoryAction } from "../context/types.ts";
 import { validAction } from "../direction/index.ts";
 import type { Request, Scope } from "./contracts.ts";
 
+function validMemory(a: unknown): a is MemoryAction {
+  if (!record(a)) return false;
+  if (a.kind === "settings")
+    return (
+      only(a, "kind", "explore", "optOut", "followUp") &&
+      [a.explore, a.optOut, a.followUp].every((v) => typeof v === "boolean")
+    );
+  if (!identifier(a.id) || Object.hasOwn(Object.prototype, a.id)) return false;
+  if (a.kind === "remove") return only(a, "kind", "id", "confirm") && a.confirm === true;
+  const short = (v: unknown) => typeof v === "string" && v.length <= 512 && !v.includes("\0");
+  return (
+    a.kind === "save" &&
+    only(a, "kind", "id", "source", "section", "text", "links", "counterexample", "uncertainty") &&
+    typeof a.source === "string" &&
+    ["instruction", "summary", "original", "reference", "preference", "taste"].includes(a.source) &&
+    short(a.section) &&
+    typeof a.text === "string" &&
+    !!a.text.trim() &&
+    !a.text.includes("\0") &&
+    Buffer.byteLength(a.text) <= 16000 &&
+    Array.isArray(a.links) &&
+    a.links.length <= 16 &&
+    a.links.every(identifier) &&
+    [a.counterexample, a.uncertainty].every((v) => v === undefined || short(v))
+  );
+}
 type Fields = Record<string, unknown>;
 function record(value: unknown): value is Fields {
   return (
@@ -61,6 +88,12 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
   if (op === "preview" && identifier(input.event) && only(input, "op", "scope", "event"))
     return { op, scope: target, event: input.event };
   if (!identifier(id) || !cursor(expected)) return null;
+  if (
+    op === "memory" &&
+    only(input, "op", "scope", "id", "expected", "action") &&
+    validMemory(input.action)
+  )
+    return { op, id, scope: target, expected, action: input.action };
   if (
     op === "direct" &&
     only(input, "op", "scope", "id", "expected", "action") &&
