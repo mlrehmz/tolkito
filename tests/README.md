@@ -29,3 +29,7 @@ See [03](03/README.md) for local service coverage.
 [04](04/README.md) · Exercise streaming, interruption and recovery through the real application. No live inference.
 
 [05](05/README.md) · Verify addressed turns and attribution with isolated profiles and scripted loopback requests.
+
+## Studio direction · 06
+
+06 exercises direction through commands, feed, scripted inference and Chromium. Recheck with `npm run test:layer -- 06` and `npm test`.

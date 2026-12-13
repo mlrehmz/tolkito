@@ -123,3 +123,11 @@ Select Writer, Critic, Director, Interviewer or Editor in the conversation picke
 Open **Inspect generation** under an answer for its trigger, model, pinned behavior version, inputs, timing and reported tokens. An unavailable value means the service lacks evidence. Role views filter one shared history. They are not private channels.
 
 Run `npm run test:layer -- 05` for routing and identity tests. The [agent contracts](src/agents/README.md) describe the version boundary.
+
+## Direct a Short
+
+Open **Studio direction**. Supply a brief or skip the interview, check the generation limit and accept the brief. You can also ask the Director for a plan and authorize up to three planning attempts. Review the proposed plan before work begins. Writer and Critic work independently. Preview both takes, raise a material issue if needed, then approve the next stage. Collaborative mode pauses again for the final rationale. Supervised mode asks at every stage. Autonomous mode can complete an approved plan without further creative votes.
+
+Use **Plan & manual controls** to revise the template, invite a contribution or record your own decision. A changed brief invalidates prior work. The studio limit counts attempted plan work and invitations for this room, including interrupted attempts. Direct assignments also consume that limit once a brief exists. A stopped stage needs a reviewed replan. Recovery holds still require human action. Suggestions stay in the conversation.
+
+See [direction](src/direction/README.md) and run `npm run test:layer -- 06` and `npm run test:ui`.

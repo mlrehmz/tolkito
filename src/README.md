@@ -39,3 +39,7 @@ The build emits only application modules. No dependency on the comparison labs o
 [web](web/README.md) · Render the Living Room and adjustable reading panels. Keep execution decisions in the service.
 
 [agents](agents/README.md) · Resolve five stable identities, project and timeline sessions, immutable behavior and exact skill revisions.
+
+## Studio direction · 06
+
+Direction owns finite plans and decision rules. Recheck with `npm run test:layer -- 06` and `npm test`.

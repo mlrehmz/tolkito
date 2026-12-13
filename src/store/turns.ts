@@ -2,11 +2,20 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { address } from "../agents/address.ts";
 import { type BehaviorPin, pin } from "../agents/index.ts";
+import { canInvite } from "../direction/index.ts";
+
+import { choose } from "../execution/priority.ts";
+import { requiresApproval } from "../policy/stages.ts";
 import type { FeedEvent, Request, Result, Scope } from "../studio/contracts.ts";
+import { direction } from "./direction.ts";
 import { replySource, replyText } from "./reply.ts";
 
-type Task = {
+export type Task = {
   id: string;
+  stage?: string;
+  invitation?: string;
+  expires?: number;
+  sources?: string[];
   state: string;
   message?: string;
   replyTo?: string;
@@ -26,11 +35,20 @@ export type Internal =
 export type Outcome =
   | Result
   | { kind: "idle" }
-  | { kind: "claim"; cursor: number; attempt: string; task: string; brief: string; text: string };
+  | {
+      kind: "claim";
+      expires?: number;
+      cursor: number;
+      attempt: string;
+      task: string;
+      brief: string;
+      text: string;
+    };
 export type TurnCommand = Extract<
   Request,
   {
     op:
+      | "direct"
       | "pauseRoom"
       | "resumeRoom"
       | "send"
@@ -117,8 +135,10 @@ export function turns(db: DatabaseSync, scope: Scope) {
   function paused() {
     return db.prepare("SELECT value FROM metadata WHERE key='paused'").get()?.value === "yes";
   }
+  const studio = direction(db, scope, append, selected, save);
   function command(req: TurnCommand): Result {
     const tasks = load();
+    if (req.op === "direct") return studio.command(tasks, req);
     if (req.op === "pauseRoom" || req.op === "resumeRoom") {
       const pause = req.op === "pauseRoom";
       if (paused() === pause) return { kind: "error", code: "conflict" };
@@ -126,7 +146,9 @@ export function turns(db: DatabaseSync, scope: Scope) {
       return append(pause ? "roomPaused" : "roomResumed", {}, req.id);
     }
     if (req.op === "send") {
-      if (req.dependsOn && !tasks.some((t) => t.id === req.dependsOn))
+      const budget = studio.load()?.view;
+      if (budget && budget.used >= budget.limit) return { kind: "error", code: "unavailable" };
+      if (req.dependsOn && !tasks.some((t) => t.id === req.dependsOn && !t.stage && !t.invitation))
         return { kind: "error", code: "denied" };
       const reply = req.replyTo ? replySource(db, scope, req.replyTo, !!req.independent) : null;
       if (req.replyTo && !reply) return { kind: "error", code: "denied" };
@@ -173,6 +195,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
     const target = tasks.find((t) => t.id === req.task);
     const conflict = { kind: "error", code: "conflict" } as const;
     if (!target) return { kind: "error", code: "denied" };
+    if (target.stage && req.op === "steer") return conflict;
     let state: string;
     if (req.op === "resume" || req.op === "confirm") {
       if (
@@ -181,8 +204,26 @@ export function turns(db: DatabaseSync, scope: Scope) {
           : !["interrupted", "paused", "held"].includes(target.state)
       )
         return conflict;
-      state = req.op === "confirm" && target.afterStop ? target.afterStop : "queued";
-      delete target.afterStop;
+      if (target.stage && target.attempt && req.op === "resume") return conflict;
+      state =
+        req.op === "confirm" && (target.stage || target.expires)
+          ? "stale"
+          : req.op === "confirm" && target.afterStop
+            ? target.afterStop
+            : "queued";
+      if (target.stage && req.op === "resume") {
+        const session = studio.load();
+        if (!session) return conflict;
+        if (
+          requiresApproval(session.view.mode, target.stage) &&
+          session.approved !== target.stage
+        ) {
+          target.state = "stale";
+          append("stale", { task: target.id });
+          return studio.advance(tasks, session, req.id, "resume");
+        }
+      }
+      if (state !== "stale") delete target.afterStop;
     } else {
       if (!["queued", "running", "held", "interrupted", "paused"].includes(target.state))
         return conflict;
@@ -199,6 +240,15 @@ export function turns(db: DatabaseSync, scope: Scope) {
       if (target.state === "running") {
         target.afterStop = state;
         state = "stopping";
+      }
+    }
+    if (target.stage && (state === "cancelled" || state === "stopping" || state === "stale")) {
+      const session = studio.load();
+      if (session && session.view.status === "Active" && target.afterStop !== "stale") {
+        session.view.status = "Stage stopped. Replan or resolve manually.";
+        session.view.canInvite = canInvite(session);
+        studio.save(session);
+        append("direction", { direction: session.view });
       }
     }
     target.state = state;
@@ -225,8 +275,42 @@ export function turns(db: DatabaseSync, scope: Scope) {
     if (req.op === "claim") {
       if (paused() || tasks.some((t) => ["running", "stopping", "uncertain"].includes(t.state)))
         return idle;
-      const t = tasks.find((t) => t.state === "queued" && !t.dependency);
+      const state = studio.load();
+      const streak = Number(
+        db.prepare("SELECT value FROM metadata WHERE key='humanStreak'").get()?.value ?? 0,
+      );
+      for (const task of tasks) {
+        if (task.state !== "queued" || !state) continue;
+        if (
+          state.view.used >= state.view.limit ||
+          (task.expires && (task.attempt || Date.now() >= task.expires))
+        ) {
+          task.state = "stale";
+          append("stale", { task: task.id, trigger: task.expires ? "expired" : "budget" });
+          save(tasks);
+          if (state && task.stage) {
+            state.view.status = "Budget exhausted. Resolve manually.";
+            studio.save(state);
+            append("direction", { direction: state.view });
+          }
+        }
+      }
+      const t = choose(
+        tasks.filter((t) => t.state === "queued" && !t.dependency),
+        streak,
+      );
       if (!t) return idle;
+      if (state)
+        db.prepare("INSERT OR REPLACE INTO metadata VALUES('humanStreak',?)").run(
+          String(t.stage || t.invitation ? 0 : Math.min(2, streak + 1)),
+        );
+      if (state) {
+        if (state.view.used >= state.view.limit) return idle;
+        state.view.used++;
+        state.view.canInvite = canInvite(state);
+        studio.save(state);
+        append("direction", { direction: state.view, trigger: "reserved" });
+      }
       const input = t.correction ?? t.message ?? t.id;
       const source = db.prepare("SELECT payload,cursor FROM events WHERE id=?").get(input);
       if (typeof source?.payload !== "string") throw new Error("Missing input");
@@ -253,7 +337,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
           pin: identity,
           trigger: t.correction ? "redirect" : (t.trigger ?? "default"),
           independent: t.independent ?? false,
-          sources: [...(reply?.ids ?? []), input],
+          sources: [...(reply?.ids ?? t.sources ?? []), input],
           rationale: t.correction
             ? "Creator redirected this turn."
             : `Selected ${role} by ${t.trigger ?? "default"}.`,
@@ -265,22 +349,54 @@ export function turns(db: DatabaseSync, scope: Scope) {
         },
       });
       save(tasks);
-      return { kind: "claim", cursor, attempt, task: t.id, brief, text };
+      return {
+        kind: "claim",
+        ...(t.expires ? { expires: t.expires } : {}),
+        cursor,
+        attempt,
+        task: t.id,
+        brief,
+        text,
+      };
     }
     const t = tasks.find((t) => t.attempt === req.attempt);
     if (!t || !["running", "stopping"].includes(t.state)) return idle;
     const ref = { role: t.identity?.role ?? "Writer", task: t.id, attempt: req.attempt };
     if (req.op === "publish") {
-      if (t.state !== "running" || req.sequence !== t.sequence + 1) return idle;
+      if (
+        (t.expires && Date.now() >= t.expires) ||
+        t.state !== "running" ||
+        req.sequence !== t.sequence + 1
+      )
+        return idle;
       t.sequence = req.sequence;
       save(tasks);
       return append("batch", { ...ref, text: req.text, sequence: req.sequence });
     }
-    t.state = req.tokens === undefined ? "uncertain" : (t.afterStop ?? "completed");
+    t.state =
+      req.tokens === undefined
+        ? "uncertain"
+        : (t.afterStop ?? (t.expires && Date.now() >= t.expires ? "stale" : "completed"));
     if (t.state === "completed")
       for (const dependent of tasks) if (dependent.dependency === t.id) delete dependent.dependency;
     save(tasks);
-    return append(t.state, { ...ref, ...(req.tokens === undefined ? {} : { tokens: req.tokens }) });
+    const receipt = append(t.state, {
+      ...ref,
+      ...(req.tokens === undefined ? {} : { tokens: req.tokens }),
+    });
+    if (t.stage && t.state === "uncertain" && !t.afterStop) {
+      const session = studio.load();
+      if (session) {
+        session.view.status =
+          "Outcome uncertain. Confirm termination and replan or resolve manually.";
+        session.view.canInvite = canInvite(session);
+        studio.save(session);
+        append("direction", { direction: session.view });
+      }
+    }
+    if (t.stage && t.state === "completed")
+      return studio.complete(tasks, t.stage, receipt.event, ref);
+    return receipt;
   }
   function recover() {
     const tasks = load();

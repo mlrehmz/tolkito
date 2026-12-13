@@ -1,9 +1,11 @@
 import type { pin, Role } from "../agents/index.ts";
+import type { DirectionAction, DirectionView } from "../direction/types.ts";
 
 export type { Role };
 export type Scope = { project: string; timeline: string; room: string; thread: string };
 export type Command = { id: string; scope: Scope; expected: number };
 export type Request =
+  | ({ op: "direct"; action: DirectionAction } & Command)
   | { op: "open" }
   | { op: "feed"; scope: Scope; after: number }
   | ({ op: "pauseRoom" } & Command)
@@ -34,6 +36,7 @@ export type Result =
   | { kind: "backup" }
   | { kind: "error"; code: "invalid" | "denied" | "conflict" | "unavailable" };
 export type FeedEvent = {
+  direction?: DirectionView;
   event: string;
   cursor: number;
   type: string;

@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { isRole } from "../agents/index.ts";
+import { validAction } from "../direction/index.ts";
 import type { Request, Scope } from "./contracts.ts";
 
 type Fields = Record<string, unknown>;
@@ -60,6 +61,12 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
   if (op === "preview" && identifier(input.event) && only(input, "op", "scope", "event"))
     return { op, scope: target, event: input.event };
   if (!identifier(id) || !cursor(expected)) return null;
+  if (
+    op === "direct" &&
+    only(input, "op", "scope", "id", "expected", "action") &&
+    validAction(input.action)
+  )
+    return { op, id, scope: target, expected, action: input.action };
   if ((op === "pauseRoom" || op === "resumeRoom") && only(input, "op", "scope", "id", "expected"))
     return { op, id, expected, scope: target };
   if (

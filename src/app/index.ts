@@ -1,3 +1,4 @@
+import { replacesWork } from "../direction/index.ts";
 import { scheduler } from "../execution/index.ts";
 import type { Provider } from "../inference/index.ts";
 import { openStore } from "../store/index.ts";
@@ -34,9 +35,12 @@ export async function openApp(
             ? await store.execute(request)
             : { kind: "error", code: "invalid" };
       if (request && result.kind === "receipt") {
+        if (request.op === "direct" && replacesWork(request.action))
+          runner?.invalidateStudio(result.cursor);
         if (
           request.op === "resumeRoom" ||
           request.op === "send" ||
+          request.op === "direct" ||
           request.op === "resume" ||
           request.op === "confirm"
         )
