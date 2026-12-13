@@ -7,9 +7,26 @@ export type { Role };
 export type Scope = { project: string; timeline: string; room: string; thread: string };
 export type Command = { id: string; scope: Scope; expected: number };
 
-import type { Action, EvolutionView } from "../evolution/types.ts";
+import type {
+  BlindCase,
+  EvaluationAction,
+  EvidenceReport,
+  RecoveryComponent,
+} from "../evolution/evaluation.ts";
+import type { Action, EvolutionView, Study } from "../evolution/types.ts";
 import type { ScriptAction, ScriptView } from "../scripts/types.ts";
+import type { releaseView, restoreOptions } from "../store/evaluation.ts";
 export type Request =
+  | ({ op: "evaluate"; action: EvaluationAction } & Command)
+  | { op: "evaluation"; id: string; scope: Scope }
+  | { op: "releases"; scope: Scope }
+  | {
+      op: "restorePreview";
+      scope: Scope;
+      role: Role;
+      version: number;
+      components?: RecoveryComponent[];
+    }
   | ({ op: "evolve"; action: Action } & Command)
   | { op: "experiments"; scope: Scope }
   | ({ op: "script"; action: ScriptAction } & Command)
@@ -37,6 +54,10 @@ export type Request =
   | { op: "backup"; destination: string };
 export type Message = { event: string; cursor: number; sender: string; text: string };
 export type Result =
+  | { kind: "blind"; id: string; cases: BlindCase[] }
+  | { kind: "revealed"; study: Study; report: EvidenceReport; current: number; eligible: boolean }
+  | { kind: "releases"; view: ReturnType<typeof releaseView> }
+  | { kind: "restorePreview"; view: NonNullable<ReturnType<typeof restoreOptions>> }
   | { kind: "experiments"; view: EvolutionView }
   | { kind: "export"; revision: number; text: string }
   | { kind: "capabilities"; writer: boolean; readOnly?: true }
@@ -65,6 +86,7 @@ export type FeedEvent = {
   role?: Role;
   replyTo?: string;
   trigger?: string;
+  behaviorVersion?: number;
   at?: number;
   message?: string;
   thread?: string;
@@ -81,7 +103,7 @@ export type Generation = {
   independent?: boolean;
   sources?: string[];
   rationale?: string;
-  behavior: 1;
+  behavior: number;
   skills: 1;
   maxTokens: number;
   scope: Scope;

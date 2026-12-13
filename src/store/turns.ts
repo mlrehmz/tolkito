@@ -11,6 +11,7 @@ import { checkTransfer } from "../policy/context.ts";
 import { requiresApproval } from "../policy/stages.ts";
 import type { FeedEvent, Generation, Request, Result, Scope } from "../studio/contracts.ts";
 import { direction } from "./direction.ts";
+import { evaluate, blocked as versionBlocked } from "./evaluation.ts";
 import { change, claimStudy, settle } from "./evolution.ts";
 import { checkFiles, editMemory, memoryView, resetPlan } from "./memory.ts";
 import { replySource, replyText } from "./reply.ts";
@@ -47,6 +48,7 @@ export type Outcome =
   | { kind: "idle" }
   | {
       kind: "claim";
+      identity?: { role: string; version: number };
       expires?: number;
       cursor: number;
       attempt: string;
@@ -58,6 +60,7 @@ export type TurnCommand = Extract<
   Request,
   {
     op:
+      | "evaluate"
       | "evolve"
       | "script"
       | "memory"
@@ -73,6 +76,14 @@ export type TurnCommand = Extract<
       | "confirm";
   }
 >;
+/** Include work whose prerequisite can no longer complete. */
+function includeDependents(tasks: Task[], affected: Set<string>) {
+  for (let previous = -1; previous !== affected.size; ) {
+    previous = affected.size;
+    for (const task of tasks)
+      if (task.dependency && affected.has(task.dependency)) affected.add(task.id);
+  }
+}
 export function turns(db: DatabaseSync, scope: Scope) {
   const load = (): Task[] =>
     JSON.parse(
@@ -156,6 +167,51 @@ export function turns(db: DatabaseSync, scope: Scope) {
   const studio = direction(db, scope, append, selected, save);
   function command(req: TurnCommand): Result {
     const tasks = load();
+    if (req.op === "evaluate") {
+      const event = randomUUID();
+      const action = req.action;
+      if (!evaluate(db, scope, action, event)) return { kind: "error", code: "conflict" };
+      if (
+        action.kind === "activate" ||
+        action.kind === "restore" ||
+        action.kind === "quarantine" ||
+        action.kind === "dispute"
+      ) {
+        const withdrawal = action.kind === "quarantine" || action.kind === "dispute";
+        const affected = new Set(
+          tasks
+            .filter(
+              (task) =>
+                task.identity?.role === action.role &&
+                (!withdrawal || task.identity.version === action.version),
+            )
+            .map((task) => task.id),
+        );
+        const replan = tasks.some((task) => task.stage && affected.has(task.id));
+        for (const task of tasks) if (replan && task.stage) affected.add(task.id);
+        includeDependents(tasks, affected);
+        for (const task of tasks) {
+          if (!affected.has(task.id)) continue;
+          if (["running", "stopping", "uncertain"].includes(task.state)) {
+            task.afterStop = "stale";
+            if (task.state === "running") {
+              task.state = "stopping";
+              append("stopping", { task: task.id, trigger: "Behavior selection changed" });
+            }
+          } else {
+            task.state = "stale";
+            append("stale", { task: task.id, trigger: "Behavior selection changed" });
+          }
+        }
+        save(tasks);
+        if (replan) {
+          resetPlan(db);
+          const plan = studio.load();
+          if (plan) append("direction", { direction: plan.view });
+        }
+      }
+      return append("evolution", { sender: "creator" }, req.id, event);
+    }
     if (req.op === "evolve") {
       const event = randomUUID();
       if (!change(db, scope, req.action, event)) return { kind: "error", code: "conflict" };
@@ -325,7 +381,9 @@ export function turns(db: DatabaseSync, scope: Scope) {
         sender: "creator",
         task: target.id,
         ...(target.attempt ? { attempt: target.attempt } : {}),
-        ...(req.op === "steer" ? { text: req.text } : {}),
+        ...(req.op === "steer"
+          ? { text: req.text, behaviorVersion: target.identity?.version ?? 1 }
+          : {}),
       },
       req.id,
       event,
@@ -343,10 +401,33 @@ export function turns(db: DatabaseSync, scope: Scope) {
         return idle;
       const study = claimStudy(db);
       if (study) return { kind: "comparison", study };
-      const state = studio.load();
+      let state = studio.load();
       const streak = Number(
         db.prepare("SELECT value FROM metadata WHERE key='humanStreak'").get()?.value ?? 0,
       );
+      const unavailable = new Set(
+        tasks
+          .filter(
+            (task) => task.state === "queued" && task.identity && versionBlocked(db, task.identity),
+          )
+          .map((task) => task.id),
+      );
+      if (unavailable.size) {
+        if (tasks.some((task) => task.stage && unavailable.has(task.id))) {
+          for (const task of tasks)
+            if (task.stage && task.state === "queued") unavailable.add(task.id);
+          resetPlan(db);
+          state = studio.load();
+          if (state) append("direction", { direction: state.view });
+        }
+        includeDependents(tasks, unavailable);
+        for (const task of tasks)
+          if (unavailable.has(task.id)) {
+            task.state = "stale";
+            append("stale", { task: task.id, trigger: "Behavior unavailable" });
+          }
+        save(tasks);
+      }
       for (const task of tasks) {
         if (task.state !== "queued" || !state) continue;
         if (
@@ -454,7 +535,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
           rationale: t.correction
             ? "Creator redirected this turn."
             : `Selected ${role} by ${t.trigger ?? "default"}.`,
-          behavior: 1,
+          behavior: identity.version,
           skills: 1,
           maxTokens: 512,
           scope,
@@ -464,6 +545,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
       save(tasks);
       return {
         kind: "claim",
+        identity: { role, version: identity.version },
         ...(t.expires ? { expires: t.expires } : {}),
         cursor,
         attempt,

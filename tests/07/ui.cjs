@@ -181,6 +181,8 @@ const { chromium } = require("playwright-core");
     await reference.getByRole("button", { name: "Edit source", exact: true }).click();
     assert.equal(await page.getByLabel("Memory text", { exact: true }).inputValue(), "");
     await page.setViewportSize({ width: 390, height: 844 });
+    // Wait for the workspace resize handler to replace the desktop grid.
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true,

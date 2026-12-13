@@ -61,6 +61,7 @@ export type Study = Candidate & {
   attempts: number;
 };
 export type EvolutionView = {
+  blindIds?: string[];
   observations: { source: string; role: Role; tactic: string }[];
   studies: Study[];
   stable: BehaviorPin[];

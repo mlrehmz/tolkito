@@ -6,6 +6,8 @@ export function evolutionControls(
   root: HTMLElement,
   send: (action: Action) => Promise<void>,
   read: () => Promise<EvolutionView | undefined>,
+  launch: (id: string, start: boolean) => Promise<void>,
+  releases: () => Promise<void>,
 ) {
   function node<T extends HTMLElement>(id: string): T {
     const found = root.querySelector<T>(`#evolution${id}`);
@@ -104,7 +106,7 @@ export function evolutionControls(
         `Experiment plan · ${JSON.stringify(study.proposal.plan, null, 2)}`,
         `Baseline manifest and dependencies · ${JSON.stringify(study.baseline, null, 2)}`,
         `Candidate manifest and dependencies · ${JSON.stringify(study.variant, null, 2)}`,
-        "Outputs remain sealed. No promotion is available.",
+        "Outputs are available through the review panel.",
       ].join("\n\n");
       details.append(summary, text);
       section.append(title, details);
@@ -118,6 +120,13 @@ export function evolutionControls(
         };
         section.append(button);
       };
+      if (study.status === "sealed") {
+        const reviewButton = document.createElement("button");
+        reviewButton.type = "button";
+        reviewButton.textContent = "Open comparison";
+        reviewButton.onclick = () => void launch(study.id, true);
+        section.append(reviewButton);
+      }
       if (study.status === "proposed") {
         const label = document.createElement("label"),
           identity = document.createElement("input");
@@ -148,6 +157,18 @@ export function evolutionControls(
       studies.append(section);
     }
     if (!next.studies.length) studies.textContent = "No experimental proposals.";
+    for (const id of next.blindIds ?? []) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Resume blind comparison";
+      button.onclick = () => void launch(id, false);
+      studies.append(button);
+    }
+    const releaseButton = document.createElement("button");
+    releaseButton.type = "button";
+    releaseButton.textContent = "Releases and recovery";
+    releaseButton.onclick = () => void releases();
+    studies.append(releaseButton);
     root.dataset.loaded = "true";
     available(enabled, readable);
   }

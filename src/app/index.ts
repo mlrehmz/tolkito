@@ -45,6 +45,18 @@ export async function openApp(
           if (request.action.kind === "run") runner?.wake();
           if (request.action.kind === "dispose") runner?.dispose(request.action.id);
         }
+        if (
+          request.op === "evaluate" &&
+          "role" in request.action &&
+          request.action.kind !== "recommend"
+        ) {
+          const changed = request.action;
+          runner?.invalidateBehavior(
+            changed.role,
+            result.cursor,
+            "expected" in changed ? undefined : changed.version,
+          );
+        }
         if (request.op === "memory") {
           runner?.invalidateMemory(result.cursor);
           runner?.wake();

@@ -5,6 +5,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { spoken } from "../scripts/index.ts";
 import type { Message, Request, Result, Scope } from "../studio/contracts.ts";
+import { inspectEvaluation, releaseView, restoreOptions } from "./evaluation.ts";
 import { interrupt, overview } from "./evolution.ts";
 import { clearDerived } from "./memory.ts";
 import { scriptState } from "./scripts.ts";
@@ -353,6 +354,12 @@ async function execute(request: Request | Internal): Promise<Outcome> {
         : { kind: "export", text, revision: request.revision };
     }
     if (request.op === "feed") return turns(db, scope).feed(request.after, head());
+    if (request.op === "evaluation") return inspectEvaluation(db, scope, request.id);
+    if (request.op === "releases") return { kind: "releases", view: releaseView(db, scope) };
+    if (request.op === "restorePreview") {
+      const view = restoreOptions(db, scope, request.role, request.version, request.components);
+      return view ? { kind: "restorePreview", view } : { kind: "error", code: "denied" };
+    }
     if ("id" in request) return command(request);
     if (request.op === "preview") {
       if (
