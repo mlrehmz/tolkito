@@ -3,8 +3,10 @@ import { link, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
+import { spoken } from "../scripts/index.ts";
 import type { Message, Request, Result, Scope } from "../studio/contracts.ts";
 import { clearDerived } from "./memory.ts";
+import { scriptState } from "./scripts.ts";
 import { type Internal, type Outcome, type TurnCommand, turns } from "./turns.ts";
 
 const dir = String(workerData.dir);
@@ -311,7 +313,7 @@ async function execute(request: Request | Internal): Promise<Outcome> {
   try {
     synchronizeDeletions();
     if (request.op === "open") return { kind: "room", scope, cursor: head() };
-    if (restoreSource && request.op !== "read" && request.op !== "feed")
+    if (restoreSource && request.op !== "read" && request.op !== "feed" && request.op !== "export")
       return { kind: "error", code: "denied" };
     if (request.op === "claim" || request.op === "publish" || request.op === "finish") {
       db.exec("BEGIN IMMEDIATE");
@@ -333,6 +335,13 @@ async function execute(request: Request | Internal): Promise<Outcome> {
       }
     }
     if (!sameScope(request.scope)) return { kind: "error", code: "denied" };
+    if (request.op === "export") {
+      const saved = scriptState(db);
+      const text = saved && spoken(saved.view, request.revision);
+      return text === undefined
+        ? { kind: "error", code: "denied" }
+        : { kind: "export", text, revision: request.revision };
+    }
     if (request.op === "feed") return turns(db, scope).feed(request.after, head());
     if ("id" in request) return command(request);
     if (request.op === "preview") {

@@ -24,3 +24,5 @@ Run `npm run test:layer -- 01` for interruption and late text, then `npm run che
 
 Version changes require rerunning all affected candidate comparisons and [tests](../README.md).
 See [F2](context/README.md) for scoped tone and isolation.
+
+Layer 08 · See [script revisions](../../src/scripts/README.md) for approved export, attribution and stale edits.

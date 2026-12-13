@@ -715,3 +715,67 @@ select {
 #memory #memorySettings label {
   display: block;
 }
+
+#script {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  padding: 20px 7%;
+  overflow-wrap: anywhere;
+}
+#script :is(form, label) {
+  display: grid;
+  gap: 6px;
+  margin-block: 10px;
+}
+#script :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 8px;
+  box-sizing: border-box;
+}
+#script textarea {
+  min-height: 85px;
+  max-height: 45vh;
+  unicode-bidi: plaintext;
+}
+#script pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  margin-block: 8px;
+  unicode-bidi: plaintext;
+}
+#script summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+#scriptProposals > section,
+#scriptDiff,
+#scriptHistory li,
+.turn-output {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+#scriptNotice {
+  color: var(--muted);
+  margin-block: 8px;
+}
+#scriptDecision {
+  font-size: 12px;
+  color: var(--muted);
+}
+#scriptHistory {
+  padding-left: 20px;
+}
+#scriptState {
+  letter-spacing: 0;
+  max-width: 55%;
+}

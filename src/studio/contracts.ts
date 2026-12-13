@@ -6,7 +6,11 @@ import type { DirectionAction, DirectionView } from "../direction/types.ts";
 export type { Role };
 export type Scope = { project: string; timeline: string; room: string; thread: string };
 export type Command = { id: string; scope: Scope; expected: number };
+
+import type { ScriptAction, ScriptView } from "../scripts/types.ts";
 export type Request =
+  | ({ op: "script"; action: ScriptAction } & Command)
+  | { op: "export"; scope: Scope; revision: number }
   | ({ op: "memory"; action: MemoryAction } & Command)
   | ({ op: "direct"; action: DirectionAction } & Command)
   | { op: "open" }
@@ -30,6 +34,7 @@ export type Request =
   | { op: "backup"; destination: string };
 export type Message = { event: string; cursor: number; sender: string; text: string };
 export type Result =
+  | { kind: "export"; revision: number; text: string }
   | { kind: "capabilities"; writer: boolean; readOnly?: true }
   | { kind: "feed"; cursor: number; events: FeedEvent[] }
   | { kind: "room"; scope: Scope; cursor: number }
@@ -39,6 +44,7 @@ export type Result =
   | { kind: "backup" }
   | { kind: "error"; code: "invalid" | "denied" | "conflict" | "unavailable" };
 export type FeedEvent = {
+  script?: ScriptView;
   memory?: MemoryView;
   direction?: DirectionView;
   event: string;
@@ -60,6 +66,7 @@ export type FeedEvent = {
   thread?: string;
 };
 export type Generation = {
+  scriptBase?: number;
   evidence?: Omit<CompiledContext, "text">;
   model: string;
   brief: string;

@@ -62,6 +62,7 @@ export async function listen(app: TransportApplication): Promise<LocalTransport>
         "/inspector.js": ["inspector.js", "text/javascript; charset=utf-8"],
         "/direction.js": ["direction.js", "text/javascript; charset=utf-8"],
         "/memory.js": ["memory.js", "text/javascript; charset=utf-8"],
+        "/script.js": ["script.js", "text/javascript; charset=utf-8"],
         "/layout.js": ["layout.js", "text/javascript; charset=utf-8"],
         "/stream.js": ["stream.js", "text/javascript; charset=utf-8"],
         "/room.js": ["room.js", "text/javascript; charset=utf-8"],

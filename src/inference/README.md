@@ -81,3 +81,5 @@ Provider output feeds execution and the browser harness. Changes to input limits
 sequence, usage or terminal conditions require their regression checks together
 with adapter tests. Store replay must keep observed partial text and never treat
 transport loss as known slot termination.
+
+Layer 08 live compatibility · Keep reasoning markup and its contents out of spoken text, even across fragmented transport deltas. Verify the final usage frame independently of visible text. Models that support it should be started with thinking disabled in their chat template.

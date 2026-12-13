@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { readReference } from "../context/reference.ts";
 import type { MemoryAction, MemoryView } from "../context/types.ts";
 import { apply, type Studio } from "../direction/index.ts";
+import { redactScriptSources } from "./scripts.ts";
 
 type State = {
   files?: Record<string, { name: string; hash: string }>;
@@ -95,6 +96,7 @@ export function clearDerived(db: DatabaseSync, invalid?: string[]) {
     )
     .get(invalid ? 1 : null, JSON.stringify(invalid ?? []))?.n;
   if (typeof first !== "number") return false;
+  redactScriptSources(db, first);
   db.prepare(`UPDATE events SET payload=NULL, links=json_remove(links,'$.generation','$.direction')
  WHERE cursor>=? AND (type IN ('batch','running','direction') OR (type='queued' AND actor='system'))`).run(
     first,

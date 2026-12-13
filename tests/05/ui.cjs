@@ -42,7 +42,7 @@ const { chromium } = require("playwright-core");
     await page.locator(".turn-state").filter({ hasText: "Saved" }).waitFor();
     assert.equal(await page.locator("article[data-task] b").innerText(), "Critic");
     const timings = await page.evaluate(async () => {
-      const details = document.querySelector("details");
+      const details = document.querySelector("article[data-task] details");
       const samples = [];
       for (let i = 0; i < 20; i++) {
         const start = performance.now();
@@ -54,7 +54,7 @@ const { chromium } = require("playwright-core");
       details.open = true;
       return samples;
     });
-    const info = await page.locator("details pre").innerText();
+    const info = await page.locator("article[data-task] details pre").innerText();
     for (const label of [
       "scripted-local",
       "Check the premise",
@@ -71,7 +71,9 @@ const { chromium } = require("playwright-core");
     await page.getByRole("button", { name: "Reply", exact: true }).click();
     await input.fill("Why?");
     await page.locator("#send").click();
-    await page.waitForFunction(() => document.querySelectorAll("details").length === 2);
+    await page.waitForFunction(
+      () => document.querySelectorAll("article[data-task] details").length === 2,
+    );
     assert.equal(calls.length, 2);
     assert.match(calls[1], /A concrete opening/);
     await page.waitForFunction(

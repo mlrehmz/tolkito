@@ -36,3 +36,5 @@ Send `{op:"direct", id, scope, expected, action}` through the [application](../a
 An optional Director proposal needs explicit planning approval. Malformed JSON or an invalid graph consumes one attempt. A valid graph returns to brief review, including in autonomous mode. A stage subscription invites its participant once when the named output commits. A challenge or coaching response cites the chosen completed output. A line beginning with `Volunteer:` offers an investigation for creator approval. No offer is shared before both independent proposals complete.
 
 A specialist deadline requests cancellation. If the provider ignores cancellation, the slot remains occupied until it stops. Missing termination evidence requires confirmation. Similarity warnings use case, whitespace and punctuation normalization. This check does not evaluate semantic equivalence.
+
+Layer 08 · See [script revisions](../scripts/README.md) for approved export, attribution and stale edits.

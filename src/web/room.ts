@@ -4,6 +4,7 @@ import { directionControls } from "./direction.js";
 import { inspector } from "./inspector.js";
 import { bindLayout } from "./layout.js";
 import { memoryControls } from "./memory.js";
+import { scriptControls } from "./script.js";
 import { follow } from "./stream.js";
 
 /** Native DOM view. All text, including model output, is inert. */
@@ -38,6 +39,20 @@ const studioDirection = directionControls(element("studioDirection"), (action) =
   submit({ op: "direct", action }),
 );
 const memory = memoryControls(element("memory"), (action) => submit({ op: "memory", action }));
+const script = scriptControls(
+  element("script"),
+  (action) => submit({ op: "script", action }),
+  (text, replyTo) => submit({ op: "send", recipients: ["Editor"], text, replyTo }),
+  async (revision) => {
+    if (!scope || !connected || saving || pending) return;
+    try {
+      const result = await command({ op: "export", scope, revision });
+      if (result.kind === "export") return result.text;
+    } catch {
+      offline();
+    }
+  },
+);
 let pendingView = "";
 type Turn = {
   row: HTMLElement;
@@ -64,6 +79,7 @@ let retry: ReturnType<typeof setTimeout> | undefined;
 let syncing = false;
 let replayHead = 0;
 let memoryPending = 0;
+let scriptPending = 0;
 let writerAvailable = false;
 const phases: Record<string, string> = {
   queued: "Queued",
@@ -88,6 +104,8 @@ view.queue.onclick = () => void submit({ op: queuePaused ? "resumeRoom" : "pause
 function controls() {
   studioDirection.available(!readOnly && connected && !saving && !pending);
   memory.available(!readOnly && connected && !saving && !pending && cursor >= memoryPending);
+  const scriptReady = connected && !saving && !pending && cursor >= scriptPending;
+  script.available(!readOnly && scriptReady, scriptReady);
   view.queue.hidden = !writerAvailable;
   view.queue.disabled = !connected || saving || !!pending;
   view.queue.textContent = queuePaused ? "Resume queue" : "Pause queue";
@@ -250,6 +268,7 @@ function apply(event: FeedEvent) {
   }
   if (event.direction) studioDirection.observe(event.direction);
   if (event.memory) memory.observe(event.memory);
+  script.observe(event);
   if (event.type === "roomPaused" || event.type === "roomResumed") {
     queuePaused = event.type === "roomPaused";
     announce(queuePaused ? "Queue paused · current work may continue" : "Queue resumed");
@@ -381,7 +400,7 @@ async function command(data: unknown): Promise<Result> {
   return result;
 }
 async function submit(payload?: Record<string, unknown>) {
-  if (!scope || saving || !connected) return;
+  if (readOnly || !scope || saving || !connected) return;
   if (!pending && payload) pendingView = chat.current();
   if (!pending && payload) pending = { ...payload, scope, id: crypto.randomUUID(), expected: head };
   if (!pending) return;
@@ -398,6 +417,10 @@ async function submit(payload?: Record<string, unknown>) {
     if (result.kind === "receipt") {
       head = Math.max(head, result.cursor);
       if (operation === "memory") memoryPending = Math.max(memoryPending, result.cursor);
+      if (operation === "script") {
+        scriptPending = Math.max(scriptPending, result.cursor);
+        script.settled(true);
+      }
       if (["send", "post", "steer"].includes(String(operation)))
         chat.acknowledge(pendingView, pending.text);
       pending = undefined;
@@ -412,6 +435,7 @@ async function submit(payload?: Record<string, unknown>) {
       else if (operation === "stop") announce("Stopping · awaiting provider termination");
       else announce("Saved · following committed updates");
     } else {
+      if (operation === "script") script.settled(false);
       pending = undefined;
       announce(
         result.kind === "error" && result.code === "conflict"
@@ -422,6 +446,7 @@ async function submit(payload?: Record<string, unknown>) {
       );
     }
   } catch (error) {
+    if (operation === "script") script.settled(false);
     offline(
       error instanceof Error && error.message === "denied"
         ? "Session unavailable · reopen the local service"
@@ -441,6 +466,7 @@ function scheduleReconnect() {
 function revokeProjection() {
   chat.reset();
   resetProjection();
+  script.reset(true);
   pending = undefined;
   csrf = "";
   view.input.value = "";
@@ -458,6 +484,7 @@ function resetProjection() {
   evidence.reset();
   studioDirection.reset();
   memory.reset();
+  script.reset();
   view.feed.replaceChildren();
   view.output.textContent = "Reloading committed text…";
   view.outputState.textContent = "Reloading";

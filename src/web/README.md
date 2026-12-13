@@ -41,3 +41,18 @@ Render the current brief and pending decision with inline controls. Recheck with
 At the brief gate, asking the Director for a plan opens a separate planning approval before spending. Participation controls use the service's `canInvite` projection. Choose a named stage to subscribe after it completes or respond to completed work; proposed investigations require an explicit creator click. Studio attempts use plan revisions for changed work: Redirect is unavailable and a previously run attempt cannot Resume.
 
 Layer 07 · See [context](../context/README.md) for scoped evidence, revision checks and deletion tests.
+
+Layer 08 · See [script revisions](../scripts/README.md) for approved export, attribution and stale edits.
+
+`script.ts` keeps exact section text, unsaved edits and their revision base in persistent
+textareas. Committed updates refresh untouched fields without replacing local changes.
+Choose a section to save; reasons and completed Writer or Editor event sources remain
+visible in version history and inline proposal comparisons. Stale proposals require
+an explicit offer against the current revision, followed by another review. Discuss
+addresses the Editor with a link to the completed source. Loading a historical revision
+only changes the local editor; Restore saves a new revision. Approval requires a clean
+editor, and export selects an approved immutable revision through the service.
+
+The script workspace scrolls independently of room history. Panel visibility and resize
+retain its DOM, text selection and scroll position. Local drafts never persist in browser
+storage. Run `node tests/08/ui.cjs` after a build for the scripted two-tab journey.
