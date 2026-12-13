@@ -1,6 +1,7 @@
 import type { FeedEvent, Result, Scope } from "../studio/contracts.js";
 import { conversations } from "./conversations.js";
 import { directionControls } from "./direction.js";
+import { evolutionControls } from "./evolution.js";
 import { inspector } from "./inspector.js";
 import { bindLayout } from "./layout.js";
 import { memoryControls } from "./memory.js";
@@ -51,6 +52,15 @@ const script = scriptControls(
     } catch {
       offline();
     }
+  },
+);
+const evolution = evolutionControls(
+  element("evolution"),
+  (action) => submit({ op: "evolve", action }),
+  async () => {
+    if (!scope || !connected || saving || pending) return;
+    const result = await command({ op: "experiments", scope });
+    if (result.kind === "experiments") return result.view;
   },
 );
 let pendingView = "";
@@ -106,6 +116,10 @@ function controls() {
   memory.available(!readOnly && connected && !saving && !pending && cursor >= memoryPending);
   const scriptReady = connected && !saving && !pending && cursor >= scriptPending;
   script.available(!readOnly && scriptReady, scriptReady);
+  evolution.available(
+    !readOnly && connected && !saving && !pending,
+    connected && !saving && !pending,
+  );
   view.queue.hidden = !writerAvailable;
   view.queue.disabled = !connected || saving || !!pending;
   view.queue.textContent = queuePaused ? "Resume queue" : "Pause queue";
@@ -255,7 +269,11 @@ function taskControls(task: string, item: Turn) {
 /** Cursor advances only after an event is applied, never from a command receipt. */
 function apply(event: FeedEvent) {
   if (!Number.isSafeInteger(event.cursor) || event.cursor <= cursor) return;
-  if (event.type === "memory" && event.cursor > replayHead) {
+  if (
+    (event.type === "memory" ||
+      (event.type === "stale" && event.trigger === "reference approval expired")) &&
+    event.cursor > replayHead
+  ) {
     connected = false;
     resetProjection();
     controls();
@@ -265,6 +283,7 @@ function apply(event: FeedEvent) {
   if (event.direction) studioDirection.observe(event.direction);
   if (event.memory) memory.observe(event.memory);
   script.observe(event);
+  evolution.observe(event);
   if (event.type === "roomPaused" || event.type === "roomResumed") {
     queuePaused = event.type === "roomPaused";
     announce(queuePaused ? "Queue paused · current work may continue" : "Queue resumed");
@@ -412,6 +431,7 @@ async function submit(payload?: Record<string, unknown>) {
     const result = await command(pending);
     if (result.kind === "receipt") {
       head = Math.max(head, result.cursor);
+      if (operation === "evolve") evolution.settled(true);
       if (operation === "memory") memoryPending = Math.max(memoryPending, result.cursor);
       if (operation === "script") {
         scriptPending = Math.max(scriptPending, result.cursor);
@@ -431,6 +451,7 @@ async function submit(payload?: Record<string, unknown>) {
       else if (operation === "stop") announce("Stopping · awaiting provider termination");
       else announce("Saved · following committed updates");
     } else {
+      if (operation === "evolve") evolution.settled(false);
       if (operation === "script") script.settled(false);
       pending = undefined;
       announce(
@@ -463,6 +484,7 @@ function revokeProjection() {
   chat.reset();
   resetProjection();
   script.reset(true);
+  evolution.reset(true);
   pending = undefined;
   csrf = "";
   view.input.value = "";
@@ -480,6 +502,7 @@ function resetProjection() {
   evidence.reset();
   studioDirection.reset();
   memory.reset();
+  evolution.reset();
   script.reset();
   view.feed.replaceChildren();
   view.output.textContent = "Reloading committed text…";

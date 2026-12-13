@@ -13,7 +13,7 @@ export type BehaviorPin = {
   id: string;
   session: string;
   role: Role;
-  version: 1;
+  version: number;
   brief: string;
   persona: string;
   mandate: string;
@@ -21,7 +21,7 @@ export type BehaviorPin = {
   strategies: string[];
   examples: { input: string; output: string }[];
   validatedLessons: string[];
-  skills: { id: string; version: 1; instructions: string[] }[];
+  skills: { id: string; version: number; instructions: string[] }[];
 };
 
 export function isRole(value: unknown): value is Role {

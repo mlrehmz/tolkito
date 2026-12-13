@@ -25,3 +25,5 @@ Recheck store invalidation, agent prompts, policy and web inspection.
 Layer 08 · See [script revisions](../scripts/README.md) for approved export, attribution and stale edits.
 
 Writer and Editor direct requests quote the current saved draft at dispatch. Generation records carry its revision ID. A later edit leaves that original base fixed, so a reply cannot silently move to another revision.
+
+Layer 09 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.

@@ -5,11 +5,13 @@ import { type BehaviorPin, pin } from "../agents/index.ts";
 import { compileContext } from "../context/compiler.ts";
 import { scriptInput } from "../context/script.ts";
 import { canInvite } from "../direction/index.ts";
+import type { Candidate, Pair } from "../evolution/types.ts";
 import { choose } from "../execution/priority.ts";
 import { checkTransfer } from "../policy/context.ts";
 import { requiresApproval } from "../policy/stages.ts";
 import type { FeedEvent, Generation, Request, Result, Scope } from "../studio/contracts.ts";
 import { direction } from "./direction.ts";
+import { change, claimStudy, settle } from "./evolution.ts";
 import { checkFiles, editMemory, memoryView, resetPlan } from "./memory.ts";
 import { replySource, replyText } from "./reply.ts";
 import { saveScript, scriptState } from "./scripts.ts";
@@ -33,10 +35,14 @@ export type Task = {
   afterStop?: string;
 };
 export type Internal =
+  | { op: "checkpoint"; id: string; result: { pairs: Pair[]; attempts: number } }
+  | { op: "settle"; id: string; result: { pairs: Pair[]; attempts: number; reason?: string } }
   | { op: "claim"; local?: boolean; model: string }
   | { op: "publish"; attempt: string; sequence: number; text: string }
   | { op: "finish"; attempt: string; tokens?: number };
 export type Outcome =
+  | { kind: "checkpoint" }
+  | { kind: "comparison"; study: Candidate }
   | Result
   | { kind: "idle" }
   | {
@@ -52,6 +58,7 @@ export type TurnCommand = Extract<
   Request,
   {
     op:
+      | "evolve"
       | "script"
       | "memory"
       | "direct"
@@ -149,6 +156,11 @@ export function turns(db: DatabaseSync, scope: Scope) {
   const studio = direction(db, scope, append, selected, save);
   function command(req: TurnCommand): Result {
     const tasks = load();
+    if (req.op === "evolve") {
+      const event = randomUUID();
+      if (!change(db, scope, req.action, event)) return { kind: "error", code: "conflict" };
+      return append("evolution", { sender: "creator" }, req.id, event);
+    }
     if (req.op === "script") {
       const event = randomUUID();
       if (!saveScript(db, scope, req.action, event)) return { kind: "error", code: "conflict" };
@@ -323,9 +335,14 @@ export function turns(db: DatabaseSync, scope: Scope) {
   function internal(req: Internal): Outcome {
     const tasks = load();
     const idle = { kind: "idle" as const };
+    if (req.op === "checkpoint")
+      return settle(db, req.id, req.result, true) ? { kind: "checkpoint" } : idle;
+    if (req.op === "settle") return settle(db, req.id, req.result) ? append("evolution", {}) : idle;
     if (req.op === "claim") {
       if (paused() || tasks.some((t) => ["running", "stopping", "uncertain"].includes(t.state)))
         return idle;
+      const study = claimStudy(db);
+      if (study) return { kind: "comparison", study };
       const state = studio.load();
       const streak = Number(
         db.prepare("SELECT value FROM metadata WHERE key='humanStreak'").get()?.value ?? 0,

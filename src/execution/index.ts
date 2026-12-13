@@ -1,11 +1,13 @@
 import type { Provider } from "../inference/index.ts";
 import type { Store } from "../store/index.ts";
 import type { Outcome } from "../store/turns.ts";
+import { compare } from "./experiment.ts";
 
 export function scheduler(store: Store, provider: Provider) {
   let busy = false,
     closed = false,
     pending = false;
+  let comparison: { id: string; controller: AbortController } | undefined;
   let active: { cursor: number; task: string; controller: AbortController } | undefined;
   async function run(claim: Extract<Outcome, { kind: "claim" }>) {
     const { task, attempt, brief, text } = claim;
@@ -97,7 +99,21 @@ export function scheduler(store: Store, provider: Provider) {
         });
         if (closed) break;
         if (claim.kind === "claim") await run(claim);
-        else if (!pending) break;
+        else if (claim.kind === "comparison") {
+          const controller = new AbortController();
+          comparison = { id: claim.study.id, controller };
+          const result = await compare(
+            claim.study,
+            provider,
+            controller.signal,
+            async (result) =>
+              !closed &&
+              (await store.internal({ op: "checkpoint", id: claim.study.id, result })).kind ===
+                "checkpoint",
+          );
+          if (!closed) await store.internal({ op: "settle", id: claim.study.id, result });
+          comparison = undefined;
+        } else if (!pending) break;
       }
     } finally {
       busy = false;
@@ -108,7 +124,11 @@ export function scheduler(store: Store, provider: Provider) {
       pending = true;
       void pump();
     },
+    dispose(id: string) {
+      if (comparison?.id === id) comparison.controller.abort();
+    },
     invalidateMemory(cursor: number) {
+      comparison?.controller.abort();
       if (active && cursor > active.cursor) active.controller.abort();
     },
     invalidateStudio(cursor: number) {
@@ -119,6 +139,7 @@ export function scheduler(store: Store, provider: Provider) {
     },
     close() {
       closed = true;
+      comparison?.controller.abort();
       active?.controller.abort();
     },
   };

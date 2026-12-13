@@ -5,6 +5,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { spoken } from "../scripts/index.ts";
 import type { Message, Request, Result, Scope } from "../studio/contracts.ts";
+import { interrupt, overview } from "./evolution.ts";
 import { clearDerived } from "./memory.ts";
 import { scriptState } from "./scripts.ts";
 import { type Internal, type Outcome, type TurnCommand, turns } from "./turns.ts";
@@ -86,6 +87,7 @@ function initialize() {
     synchronizeDeletions();
     db.prepare("INSERT OR REPLACE INTO metadata VALUES('recoveryHold','true')").run();
   }
+  if (!restoreSource) interrupt(db);
   if (!restoreSource && db.prepare("SELECT 1 FROM metadata WHERE key='tasks'").get()) {
     db.exec("BEGIN IMMEDIATE");
     turns(db, scope).recover();
@@ -279,6 +281,7 @@ async function createBackup(destination: string): Promise<Result> {
         "PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; BEGIN IMMEDIATE",
       );
       const put = image.prepare("INSERT OR REPLACE INTO metadata VALUES(?,?)");
+      image.exec("DELETE FROM metadata WHERE key='experiments'");
       clearDerived(image);
       image.exec("DELETE FROM metadata WHERE key='memory'");
       put.run("restoreSource", dir);
@@ -315,7 +318,13 @@ async function execute(request: Request | Internal): Promise<Outcome> {
     if (request.op === "open") return { kind: "room", scope, cursor: head() };
     if (restoreSource && request.op !== "read" && request.op !== "feed" && request.op !== "export")
       return { kind: "error", code: "denied" };
-    if (request.op === "claim" || request.op === "publish" || request.op === "finish") {
+    if (
+      request.op === "checkpoint" ||
+      request.op === "settle" ||
+      request.op === "claim" ||
+      request.op === "publish" ||
+      request.op === "finish"
+    ) {
       db.exec("BEGIN IMMEDIATE");
       try {
         const result = turns(db, scope).internal(request);
@@ -335,6 +344,7 @@ async function execute(request: Request | Internal): Promise<Outcome> {
       }
     }
     if (!sameScope(request.scope)) return { kind: "error", code: "denied" };
+    if (request.op === "experiments") return { kind: "experiments", view: overview(db, scope) };
     if (request.op === "export") {
       const saved = scriptState(db);
       const text = saved && spoken(saved.view, request.revision);

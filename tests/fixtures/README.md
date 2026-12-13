@@ -26,3 +26,5 @@ Version changes require rerunning all affected candidate comparisons and [tests]
 See [F2](context/README.md) for scoped tone and isolation.
 
 Layer 08 · See [script revisions](../../src/scripts/README.md) for approved export, attribution and stale edits.
+
+Layer 09 · See [evolution](../../src/evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.

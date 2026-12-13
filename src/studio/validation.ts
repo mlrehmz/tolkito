@@ -2,6 +2,7 @@ import { isAbsolute } from "node:path";
 import { isRole } from "../agents/index.ts";
 import type { MemoryAction } from "../context/types.ts";
 import { validAction } from "../direction/index.ts";
+import { validAction as validExperiment } from "../evolution/candidate.ts";
 import { validScriptAction } from "../scripts/index.ts";
 import type { Request, Scope } from "./contracts.ts";
 
@@ -73,6 +74,7 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
   const { id, expected, text } = input;
   const { project, timeline, room, thread } = input.scope;
   const target = { project, timeline, room, thread };
+  if (op === "experiments" && only(input, "scope", "op")) return { op, scope: target };
   if (
     op === "export" &&
     only(input, "op", "scope", "revision") &&
@@ -96,6 +98,12 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
   if (op === "preview" && identifier(input.event) && only(input, "op", "scope", "event"))
     return { op, scope: target, event: input.event };
   if (!identifier(id) || !cursor(expected)) return null;
+  if (
+    op === "evolve" &&
+    only(input, "op", "scope", "id", "expected", "action") &&
+    validExperiment(input.action)
+  )
+    return { op, id, scope: target, expected, action: input.action };
   if (
     op === "script" &&
     only(input, "op", "scope", "id", "expected", "action") &&

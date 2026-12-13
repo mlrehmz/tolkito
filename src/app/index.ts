@@ -24,6 +24,12 @@ export async function openApp(
   return {
     async execute(input) {
       const request = parseRequest(input);
+      if (
+        request?.op === "evolve" &&
+        request.action.kind === "run" &&
+        (!runner || provider?.local !== true)
+      )
+        return { kind: "error", code: "denied" };
       const result: Result =
         request?.op === "capabilities"
           ? {
@@ -35,6 +41,10 @@ export async function openApp(
             ? await store.execute(request)
             : { kind: "error", code: "invalid" };
       if (request && result.kind === "receipt") {
+        if (request.op === "evolve") {
+          if (request.action.kind === "run") runner?.wake();
+          if (request.action.kind === "dispose") runner?.dispose(request.action.id);
+        }
         if (request.op === "memory") {
           runner?.invalidateMemory(result.cursor);
           runner?.wake();

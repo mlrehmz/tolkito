@@ -61,6 +61,7 @@ export async function listen(app: TransportApplication): Promise<LocalTransport>
         "/conversations.js": ["conversations.js", "text/javascript; charset=utf-8"],
         "/inspector.js": ["inspector.js", "text/javascript; charset=utf-8"],
         "/direction.js": ["direction.js", "text/javascript; charset=utf-8"],
+        "/evolution.js": ["evolution.js", "text/javascript; charset=utf-8"],
         "/memory.js": ["memory.js", "text/javascript; charset=utf-8"],
         "/script.js": ["script.js", "text/javascript; charset=utf-8"],
         "/layout.js": ["layout.js", "text/javascript; charset=utf-8"],

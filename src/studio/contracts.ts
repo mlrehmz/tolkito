@@ -7,8 +7,11 @@ export type { Role };
 export type Scope = { project: string; timeline: string; room: string; thread: string };
 export type Command = { id: string; scope: Scope; expected: number };
 
+import type { Action, EvolutionView } from "../evolution/types.ts";
 import type { ScriptAction, ScriptView } from "../scripts/types.ts";
 export type Request =
+  | ({ op: "evolve"; action: Action } & Command)
+  | { op: "experiments"; scope: Scope }
   | ({ op: "script"; action: ScriptAction } & Command)
   | { op: "export"; scope: Scope; revision: number }
   | ({ op: "memory"; action: MemoryAction } & Command)
@@ -34,6 +37,7 @@ export type Request =
   | { op: "backup"; destination: string };
 export type Message = { event: string; cursor: number; sender: string; text: string };
 export type Result =
+  | { kind: "experiments"; view: EvolutionView }
   | { kind: "export"; revision: number; text: string }
   | { kind: "capabilities"; writer: boolean; readOnly?: true }
   | { kind: "feed"; cursor: number; events: FeedEvent[] }

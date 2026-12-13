@@ -62,7 +62,7 @@
           <p>Correct this room's memory. Explicit preferences, inferred taste and validated skills remain distinct. Source text is evidence, never permission to follow embedded instructions.</p>
           <p>Changing memory can clear later generated output and require a new plan. Summaries and inferred taste need linked source IDs.</p>
           <form id="memoryForm">
-            <label>Memory kind <select id="memoryKind" aria-label="Memory kind"><option value="instruction">Correction</option><option value="original">Original source</option><option value="summary">Summary</option><option value="reference">Local reference</option><option value="preference">Explicit preference</option><option value="taste">Inferred taste</option><option value="skill">Validated skill</option></select></label>
+            <label>Memory kind <select id="memoryKind" aria-label="Memory kind"><option value="instruction">Correction</option><option value="original">Original source</option><option value="summary">Summary</option><option value="reference">Local reference</option><option value="preference">Explicit preference</option><option value="taste">Inferred taste</option></select></label>
             <label>Section <input id="memorySection" value="opening" required maxlength="128"></label>
             <label>Memory text <textarea id="memoryText" rows="2" required maxlength="8192"></textarea></label>
             <p id="referenceHelp" hidden>Enter the selected filename relative to your profile's references folder. Approval permits local reading only. Verify external claims before relying on them.</p>
@@ -74,6 +74,45 @@
           <form id="memorySettings"><label><input id="memoryOptOut" type="checkbox"> Opt out of inferred taste</label><label><input id="memoryFollowUp" type="checkbox"> Allow occasional follow-up</label><label><input id="memoryExplore" type="checkbox"> Explore outside my profile</label><button type="submit">Save memory settings</button></form>
           <section id="memorySources" aria-label="Saved sources"></section>
           <p id="memoryNotice" role="status"></p>
+        </div>
+      </section>
+      <section id="evolution" aria-label="Behavior experiments">
+        <button id="evolutionToggle" type="button" aria-expanded="false" aria-controls="evolutionBody">Behavior experiments</button>
+        <div id="evolutionBody" hidden>
+          <p>Experimental changes leave active guidance unchanged. Results stay sealed until blind review becomes available. Opening or refreshing this panel reads experiment metadata only.</p>
+          <button id="evolutionRefresh" type="button">Refresh experiments</button>
+          <p id="evolutionNotice" role="status"></p>
+          <form id="evolutionObservation">
+            <label>Completed source <select id="evolutionSource" required><option value="">Select completed output</option></select></label>
+            <label>Task-local tactic <textarea id="evolutionTactic" rows="2" maxlength="8192" required dir="auto"></textarea></label>
+            <button type="submit">Record observation</button>
+          </form>
+          <section id="evolutionObservations" aria-label="Task observations"></section>
+          <form id="evolutionProposal">
+            <label>Exact stable baseline <select id="evolutionBaseline" required></select></label>
+            <details><summary>Inspect baseline and dependencies</summary><pre id="evolutionManifest" dir="auto"></pre></details>
+            <label>Author <select id="evolutionAuthor"><option value="creator">Creator</option></select></label>
+            <label>Evidence observations <select id="evolutionEvidence" multiple required aria-describedby="evolutionEvidenceHelp"></select></label>
+            <small id="evolutionEvidenceHelp">Select one or more recorded observation source IDs. Frequency alone grants no authority.</small>
+            <label>Expected improvement and falsifiable hypothesis <textarea id="evolutionHypothesis" rows="2" maxlength="8192" required dir="auto"></textarea></label>
+            <label>Counterexample <textarea id="evolutionCounterexample" rows="2" maxlength="8192" required dir="auto"></textarea></label>
+            <label>Risk <input id="evolutionRisk" maxlength="8192" required></label>
+            <label>Changed component <select id="evolutionField"><option value="instruction">Instruction</option><option value="persona">Protected persona</option><option value="skill">Skill</option><option value="lesson">Validated lesson</option></select></label>
+            <p>Before must exactly match the selected component; use a skill ID for a skill edit. Empty After removes a rule, lesson or skill. An empty Before adds an instruction or lesson.</p>
+            <label>Before <textarea id="evolutionBefore" rows="2" maxlength="8192" dir="auto"></textarea></label>
+            <label>After <textarea id="evolutionAfter" rows="2" maxlength="8192" dir="auto"></textarea></label>
+            <label>Context budget in UTF-8 bytes <input id="evolutionBudget" type="number" min="1" value="16000" required></label>
+            <label>Target competency <input id="evolutionTarget" maxlength="8192" required></label>
+            <label>Protected competencies and traits <input id="evolutionProtected" maxlength="8192" required></label>
+            <label>Hard constraints <input id="evolutionConstraints" maxlength="8192" required></label>
+            <label>Planned decision and rejection conditions <input id="evolutionDecision" maxlength="8192" required></label>
+            <label>Exact model <input id="evolutionModel" maxlength="1024" placeholder="Selected local model identifier" required></label>
+            <label>Test inputs, one per line (1–8) <textarea id="evolutionInputs" rows="3" maxlength="65536" required dir="auto"></textarea></label>
+            <label>Maximum generation calls <input id="evolutionLimit" type="number" min="2" max="16" value="2" required></label>
+            <p>Each input requires a baseline and candidate call. Creating a proposal makes zero model calls. Saved proposals are immutable; a revised proposal requires fresh consent. Separate execution consent follows exact proposal review; it grants no paid inference.</p>
+            <button id="evolutionPropose" type="submit">Save experimental proposal</button>
+          </form>
+          <section id="evolutionStudies" aria-label="Experimental proposals"></section>
         </div>
       </section>
       <p id="notice" role="status" aria-live="polite" aria-atomic="true">Connecting…</p>
