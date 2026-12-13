@@ -54,3 +54,5 @@ A send accepts one to five role names in recipients, a replyTo batch or completi
 ## Studio direction · 06
 
 Direct commands and feed projections carry revision-bound decisions. Recheck with `npm run test:layer -- 06` and `npm test`.
+
+Layer 07 · See [context](../context/README.md) for scoped evidence, revision checks and deletion tests.

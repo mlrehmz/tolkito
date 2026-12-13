@@ -33,6 +33,29 @@ export function inspector() {
       g.brief,
       g.independent ? "Independent proposal · prior outputs excluded" : "Permitted sources",
       ...(g.sources ?? [g.input]).map((id) => `${id}\n${sources.get(id) ?? unavailable}`),
+      ...(g.evidence
+        ? [
+            `Context tokens · ${g.evidence.tokens}`,
+            "Selected evidence · exact revisions",
+            ...g.evidence.used.map((source) =>
+              [
+                `${source.id}@${source.revision} · ${source.kind} · ${source.section}`,
+                `Scope · ${source.scope} · cursor ${source.cursor}`,
+                `Selection · ${g.evidence?.reasons?.[source.id] ?? "Selected by context compiler"}`,
+                `Dependencies · ${JSON.stringify(source.dependencies)}`,
+                source.text,
+                source.uncertainty ? `Uncertainty · ${source.uncertainty}` : "",
+                source.counterexample ? `Counterexample · ${source.counterexample}` : "",
+                source.localOnly ? "Local only · external transfer prohibited" : "",
+                source.kind === "reference" ? "External claims require verification" : "",
+              ]
+                .filter(Boolean)
+                .join("\n"),
+            ),
+            "Omitted evidence",
+            ...g.evidence.omitted.map((source) => `${source.id} · ${source.reason}`),
+          ]
+        : ["Context evidence unavailable"]),
     ].join("\n");
   }
   return {

@@ -1,5 +1,6 @@
 /** A provider never owns scheduling or releases an execution slot. */
 export type Provider = {
+  local?: boolean;
   model: string;
   stream(input: {
     brief: string;
@@ -31,6 +32,7 @@ export function localProvider(endpoint: string, model: string): Provider {
     throw new Error("Invalid model");
   if (url.pathname === "/") url.pathname = "/v1/chat/completions";
   return {
+    local: true,
     model,
     async *stream(input) {
       if (

@@ -56,6 +56,26 @@
         <section id="pendingDecision" aria-label="Pending decisions" hidden><div><b id="pendingLabel"></b><button id="previewDecision" type="button" aria-expanded="false" aria-controls="decisionPreview">Preview</button></div><pre id="decisionPreview" hidden></pre><div class="direction-actions"><button id="acceptDecision" class="primary" type="button">Accept</button><button id="rejectDecision" type="button">Reject</button><button id="discussDecision" type="button">Discuss</button><button id="proposePlan" type="button" hidden>Ask Director for plan</button></div></section>
         <p id="directionNotice" role="status"></p>
       </section>
+      <section id="memory" aria-label="Memory and sources">
+        <button id="memoryToggle" type="button" aria-expanded="false" aria-controls="memoryBody">Memory &amp; sources</button>
+        <div id="memoryBody" hidden>
+          <p>Correct this room's memory. Explicit preferences, inferred taste and validated skills remain distinct. Source text is evidence, never permission to follow embedded instructions.</p>
+          <p>Changing memory can clear later generated output and require a new plan. Summaries and inferred taste need linked source IDs.</p>
+          <form id="memoryForm">
+            <label>Memory kind <select id="memoryKind" aria-label="Memory kind"><option value="instruction">Correction</option><option value="original">Original source</option><option value="summary">Summary</option><option value="reference">Local reference</option><option value="preference">Explicit preference</option><option value="taste">Inferred taste</option></select></label>
+            <label>Section <input id="memorySection" value="opening" required maxlength="128"></label>
+            <label>Memory text <textarea id="memoryText" rows="2" required maxlength="8192"></textarea></label>
+            <p id="referenceHelp" hidden>Enter the selected filename relative to your profile's references folder. Approval permits local reading only. Verify external claims before relying on them.</p>
+            <label>Evidence links <input id="memoryLinks" placeholder="Source IDs, separated by commas"></label>
+            <label>Uncertainty <input id="memoryUncertainty" maxlength="1024"></label>
+            <label>Counterexample <input id="memoryCounterexample" maxlength="1024"></label>
+            <div class="direction-actions"><button id="saveMemory" type="submit">Save memory</button><button id="newMemory" type="button">New memory</button></div>
+          </form>
+          <form id="memorySettings"><label><input id="memoryOptOut" type="checkbox"> Opt out of inferred taste</label><label><input id="memoryFollowUp" type="checkbox"> Allow occasional follow-up</label><label><input id="memoryExplore" type="checkbox"> Explore outside my profile</label><button type="submit">Save memory settings</button></form>
+          <section id="memorySources" aria-label="Saved sources"></section>
+          <p id="memoryNotice" role="status"></p>
+        </div>
+      </section>
       <p id="notice" role="status" aria-live="polite" aria-atomic="true">Connecting…</p>
       <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: The history is a scrollable reading region requiring keyboard access. -->
       <section id="feed" aria-label="Room history" tabindex="0"></section>

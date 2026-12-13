@@ -3,6 +3,7 @@ import { conversations } from "./conversations.js";
 import { directionControls } from "./direction.js";
 import { inspector } from "./inspector.js";
 import { bindLayout } from "./layout.js";
+import { memoryControls } from "./memory.js";
 import { follow } from "./stream.js";
 
 /** Native DOM view. All text, including model output, is inert. */
@@ -36,6 +37,7 @@ const evidence = inspector();
 const studioDirection = directionControls(element("studioDirection"), (action) =>
   submit({ op: "direct", action }),
 );
+const memory = memoryControls(element("memory"), (action) => submit({ op: "memory", action }));
 let pendingView = "";
 type Turn = {
   row: HTMLElement;
@@ -60,6 +62,8 @@ let pending: Record<string, unknown> | undefined;
 let subscription: AbortController | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
 let syncing = false;
+let replayHead = 0;
+let memoryPending = 0;
 let writerAvailable = false;
 const phases: Record<string, string> = {
   queued: "Queued",
@@ -71,6 +75,7 @@ const phases: Record<string, string> = {
   held: "On hold · choose Resume to continue",
   cancelled: "Cancelled",
   stale: "Outdated · direction changed",
+  blocked: "Blocked · review context",
   paused: "Paused",
   resumed: "Queued",
 };
@@ -82,6 +87,7 @@ let queuePaused = false;
 view.queue.onclick = () => void submit({ op: queuePaused ? "resumeRoom" : "pauseRoom" });
 function controls() {
   studioDirection.available(!readOnly && connected && !saving && !pending);
+  memory.available(!readOnly && connected && !saving && !pending && cursor >= memoryPending);
   view.queue.hidden = !writerAvailable;
   view.queue.disabled = !connected || saving || !!pending;
   view.queue.textContent = queuePaused ? "Resume queue" : "Pause queue";
@@ -231,7 +237,19 @@ function taskControls(task: string, item: Turn) {
 /** Cursor advances only after an event is applied, never from a command receipt. */
 function apply(event: FeedEvent) {
   if (!Number.isSafeInteger(event.cursor) || event.cursor <= cursor) return;
+  if (
+    (event.type === "memory" ||
+      (event.type === "stale" && event.trigger === "reference approval expired")) &&
+    event.cursor > replayHead
+  ) {
+    connected = false;
+    resetProjection();
+    controls();
+    void connect(false);
+    return;
+  }
   if (event.direction) studioDirection.observe(event.direction);
+  if (event.memory) memory.observe(event.memory);
   if (event.type === "roomPaused" || event.type === "roomResumed") {
     queuePaused = event.type === "roomPaused";
     announce(queuePaused ? "Queue paused · current work may continue" : "Queue resumed");
@@ -302,7 +320,9 @@ function apply(event: FeedEvent) {
         item.phase = event.type;
         const retained = item.value && ["interrupted", "cancelled"].includes(event.type);
         item.state.textContent =
-          (phases[event.type] ?? event.type) + (retained ? " · partial text retained" : "");
+          (event.type === "blocked" && event.trigger
+            ? `Blocked · ${event.trigger}`
+            : (phases[event.type] ?? event.type)) + (retained ? " · partial text retained" : "");
         taskControls(event.task, item);
         if (["queued", "running", "stopping", "resumed"].includes(event.type))
           activeTask = event.task;
@@ -377,6 +397,7 @@ async function submit(payload?: Record<string, unknown>) {
     const result = await command(pending);
     if (result.kind === "receipt") {
       head = Math.max(head, result.cursor);
+      if (operation === "memory") memoryPending = Math.max(memoryPending, result.cursor);
       if (["send", "post", "steer"].includes(String(operation)))
         chat.acknowledge(pendingView, pending.text);
       pending = undefined;
@@ -395,7 +416,9 @@ async function submit(payload?: Record<string, unknown>) {
       announce(
         result.kind === "error" && result.code === "conflict"
           ? "Room changed · review your direction and send again"
-          : "Action unavailable · your direction is retained",
+          : operation === "memory"
+            ? "Memory change unavailable · review source links, scope and reference approval"
+            : "Action unavailable · your direction is retained",
       );
     }
   } catch (error) {
@@ -434,6 +457,7 @@ function resetProjection() {
   latestTask = "";
   evidence.reset();
   studioDirection.reset();
+  memory.reset();
   view.feed.replaceChildren();
   view.output.textContent = "Reloading committed text…";
   view.outputState.textContent = "Reloading";
@@ -462,6 +486,7 @@ async function connect(fresh: boolean) {
       }
     }
     head = result.cursor;
+    replayHead = result.cursor;
     view.access.hidden = true;
     view.workspace.hidden = false;
     if (fresh) {
@@ -474,7 +499,9 @@ async function connect(fresh: boolean) {
       cursor,
       signal: controller.signal,
       csrf,
-      onEvent: apply,
+      onEvent(event) {
+        if (!controller.signal.aborted) apply(event);
+      },
       onInvalid: resetProjection,
       onReady() {
         connected = true;

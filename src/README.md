@@ -43,3 +43,5 @@ The build emits only application modules. No dependency on the comparison labs o
 ## Studio direction · 06
 
 Direction owns finite plans and decision rules. Recheck with `npm run test:layer -- 06` and `npm test`.
+
+Layer 07 · See [context](context/README.md) for scoped evidence, revision checks and deletion tests.

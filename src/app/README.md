@@ -51,3 +51,5 @@ Layer 05 · [Agent invitations](../agents/README.md) select scoped sessions and 
 ## Studio direction · 06
 
 Route authenticated direction edits through the room command boundary. Recheck with `npm run test:layer -- 06` and `npm test`.
+
+Layer 07 · See [context](../context/README.md) for scoped evidence, revision checks and deletion tests.

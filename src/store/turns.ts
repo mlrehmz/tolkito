@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { address } from "../agents/address.ts";
 import { type BehaviorPin, pin } from "../agents/index.ts";
+import { compileContext } from "../context/compiler.ts";
 import { canInvite } from "../direction/index.ts";
-
 import { choose } from "../execution/priority.ts";
+import { checkTransfer } from "../policy/context.ts";
 import { requiresApproval } from "../policy/stages.ts";
-import type { FeedEvent, Request, Result, Scope } from "../studio/contracts.ts";
+import type { FeedEvent, Generation, Request, Result, Scope } from "../studio/contracts.ts";
 import { direction } from "./direction.ts";
+import { checkFiles, editMemory, memoryView, resetPlan } from "./memory.ts";
 import { replySource, replyText } from "./reply.ts";
 
 export type Task = {
@@ -29,7 +31,7 @@ export type Task = {
   afterStop?: string;
 };
 export type Internal =
-  | { op: "claim"; model: string }
+  | { op: "claim"; local?: boolean; model: string }
   | { op: "publish"; attempt: string; sequence: number; text: string }
   | { op: "finish"; attempt: string; tokens?: number };
 export type Outcome =
@@ -48,6 +50,7 @@ export type TurnCommand = Extract<
   Request,
   {
     op:
+      | "memory"
       | "direct"
       | "pauseRoom"
       | "resumeRoom"
@@ -118,6 +121,9 @@ export function turns(db: DatabaseSync, scope: Scope) {
           sender: String(row.actor),
           thread: String(row.thread),
           ...data,
+          ...(row.type === "memory" && Number(row.cursor) === memoryView(db).cursor
+            ? { memory: memoryView(db).view }
+            : {}),
           ...(row.payload === null ? {} : { text: String(row.payload) }),
         };
       });
@@ -138,6 +144,41 @@ export function turns(db: DatabaseSync, scope: Scope) {
   const studio = direction(db, scope, append, selected, save);
   function command(req: TurnCommand): Result {
     const tasks = load();
+    if (req.op === "memory") {
+      const receipt = append("memory", {}, req.id);
+      const edit = editMemory(db, req.action, JSON.stringify(scope), receipt.cursor);
+      if (!edit) return { kind: "error", code: "denied" };
+      const interrupted = tasks.some((task) => task.stage && task.attempt);
+      if (interrupted && !edit.cleared) resetPlan(db);
+      for (const task of tasks) {
+        if (["running", "stopping", "uncertain"].includes(task.state)) {
+          task.afterStop = "stale";
+          if (task.state !== "uncertain") {
+            task.state = "stopping";
+            append("stopping", { task: task.id, trigger: "context changed" });
+          }
+          continue;
+        }
+        if (
+          ((edit.cleared || interrupted) && (task.stage || task.invitation || task.replyTo)) ||
+          (task.dependency &&
+            tasks.some(
+              (parent) => parent.id === task.dependency && parent.afterStop === "stale",
+            )) ||
+          task.attempt
+        ) {
+          task.state = "stale";
+          append("stale", { task: task.id, trigger: "context changed" });
+        } else if (task.state === "blocked") task.state = "queued";
+      }
+      save(tasks);
+      const updated = studio.load();
+      if (updated) append("direction", { direction: updated.view });
+      return {
+        ...receipt,
+        cursor: Number(db.prepare("SELECT max(cursor) AS n FROM events").get()?.n),
+      };
+    }
     if (req.op === "direct") return studio.command(tasks, req);
     if (req.op === "pauseRoom" || req.op === "resumeRoom") {
       const pause = req.op === "pauseRoom";
@@ -300,6 +341,53 @@ export function turns(db: DatabaseSync, scope: Scope) {
         streak,
       );
       if (!t) return idle;
+      const input = t.correction ?? t.message ?? t.id;
+      const source = db.prepare("SELECT payload,cursor FROM events WHERE id=?").get(input);
+      if (typeof source?.payload !== "string") throw new Error("Missing input");
+      const reply =
+        t.replyTo && !t.correction ? replySource(db, scope, t.replyTo, !!t.independent) : null;
+      if (t.replyTo && !t.correction && !reply) throw new Error("Unavailable reply");
+      let text = replyText(source.payload, reply?.text);
+      const attempt = randomUUID();
+      const identity = t.identity ?? selected("Writer");
+      const { role, brief } = identity;
+      const memory = memoryView(db);
+      let evidence: Generation["evidence"];
+      if (memory.view.sources.length) {
+        try {
+          checkFiles(db, memory);
+          checkTransfer(
+            memory.view.sources,
+            !!req.local,
+            !!(reply?.text || t.stage || t.invitation),
+          );
+          const compiled = compileContext({
+            sources: memory.view.sources,
+            scope: JSON.stringify(scope),
+            cutoff: memory.cursor,
+            query: source.payload,
+            mandatory: text,
+            budget: 32768 - Buffer.byteLength(brief),
+            hosted: !req.local,
+            explore: memory.view.explore,
+          });
+          text = compiled.text;
+          if (Buffer.byteLength(text) + Buffer.byteLength(brief) > 32768) throw Error("narrow");
+          const { used, omitted, tokens, reasons } = compiled;
+          evidence = { used, omitted, tokens, ...(reasons ? { reasons } : {}) };
+        } catch (error) {
+          t.state = "blocked";
+          save(tasks);
+          append("blocked", {
+            task: t.id,
+            trigger:
+              error instanceof Error && /clarif/i.test(error.message)
+                ? "clarification"
+                : "narrow or review local access",
+          });
+          return idle;
+        }
+      }
       if (state)
         db.prepare("INSERT OR REPLACE INTO metadata VALUES('humanStreak',?)").run(
           String(t.stage || t.invitation ? 0 : Math.min(2, streak + 1)),
@@ -311,16 +399,6 @@ export function turns(db: DatabaseSync, scope: Scope) {
         studio.save(state);
         append("direction", { direction: state.view, trigger: "reserved" });
       }
-      const input = t.correction ?? t.message ?? t.id;
-      const source = db.prepare("SELECT payload,cursor FROM events WHERE id=?").get(input);
-      if (typeof source?.payload !== "string") throw new Error("Missing input");
-      const reply =
-        t.replyTo && !t.correction ? replySource(db, scope, t.replyTo, !!t.independent) : null;
-      if (t.replyTo && !t.correction && !reply) throw new Error("Unavailable reply");
-      const text = replyText(source.payload, reply?.text);
-      const attempt = randomUUID();
-      const identity = t.identity ?? selected("Writer");
-      const { role, brief } = identity;
       t.attempt = attempt;
       t.state = "running";
       t.sequence = 0;
@@ -330,6 +408,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
         attempt,
         role,
         generation: {
+          ...(evidence ? { evidence } : {}),
           model: req.model,
           brief,
           input,
@@ -362,6 +441,24 @@ export function turns(db: DatabaseSync, scope: Scope) {
     const t = tasks.find((t) => t.attempt === req.attempt);
     if (!t || !["running", "stopping"].includes(t.state)) return idle;
     const ref = { role: t.identity?.role ?? "Writer", task: t.id, attempt: req.attempt };
+    if (t.state === "running") {
+      try {
+        checkFiles(db, memoryView(db));
+      } catch {
+        t.state = "stopping";
+        t.afterStop = "stale";
+        save(tasks);
+        db.prepare(
+          "UPDATE events SET payload=NULL WHERE type='batch' AND json_extract(links,'$.attempt')=?",
+        ).run(req.attempt);
+        append("stale", { ...ref, trigger: "reference approval expired" });
+        if (t.stage) {
+          resetPlan(db);
+          const session = studio.load();
+          if (session) append("direction", { direction: session.view });
+        }
+      }
+    }
     if (req.op === "publish") {
       if (
         (t.expires && Date.now() >= t.expires) ||
