@@ -652,3 +652,23 @@ test("10.1 disposing an unfinished blind review erases private judgments", async
     db.close();
   }
 });
+
+test("10.5 claim-time quarantine cancels the tasks queued later behind the blocked version", async (t) => {
+  const r = await room(t, scripted([]));
+  const id = await sealed(r);
+  await judge(r, id);
+  await action(r, { kind: "promote", id, base: 1, candidate: 2, reason: "Release" });
+  await action(r, { kind: "activate", role: "Writer", version: 2, expected: 1, reason: "Adopt" });
+  await action(r, { kind: "quarantine", role: "Writer", version: 2, reason: "Confirmed issue" });
+  await r.issue({ op: "pauseRoom" });
+  const writer = await r.issue({ op: "send", text: "Write", recipients: ["Writer"] });
+  const critic = await r.issue({
+    op: "send",
+    text: "Assess",
+    recipients: ["Critic"],
+    dependsOn: writer.event,
+  });
+  await r.issue({ op: "resumeRoom" });
+  const stale = (await r.until("stale")).filter((e) => e.type === "stale").map((e) => e.task);
+  assert.deepEqual(stale, [writer.event, critic.event]);
+});

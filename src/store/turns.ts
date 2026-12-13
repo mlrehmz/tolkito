@@ -76,6 +76,14 @@ export type TurnCommand = Extract<
       | "confirm";
   }
 >;
+/** Include work whose prerequisite can no longer complete. */
+function includeDependents(tasks: Task[], affected: Set<string>) {
+  for (let previous = -1; previous !== affected.size; ) {
+    previous = affected.size;
+    for (const task of tasks)
+      if (task.dependency && affected.has(task.dependency)) affected.add(task.id);
+  }
+}
 export function turns(db: DatabaseSync, scope: Scope) {
   const load = (): Task[] =>
     JSON.parse(
@@ -181,11 +189,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
         );
         const replan = tasks.some((task) => task.stage && affected.has(task.id));
         for (const task of tasks) if (replan && task.stage) affected.add(task.id);
-        for (let size = -1; size !== affected.size; ) {
-          size = affected.size;
-          for (const task of tasks)
-            if (task.dependency && affected.has(task.dependency)) affected.add(task.id);
-        }
+        includeDependents(tasks, affected);
         for (const task of tasks) {
           if (!affected.has(task.id)) continue;
           if (["running", "stopping", "uncertain"].includes(task.state)) {
@@ -401,13 +405,23 @@ export function turns(db: DatabaseSync, scope: Scope) {
       const streak = Number(
         db.prepare("SELECT value FROM metadata WHERE key='humanStreak'").get()?.value ?? 0,
       );
+      const unavailable = new Set(
+        tasks
+          .filter(
+            (task) => task.state === "queued" && task.identity && versionBlocked(db, task.identity),
+          )
+          .map((task) => task.id),
+      );
+      if (unavailable.size) {
+        includeDependents(tasks, unavailable);
+        for (const task of tasks)
+          if (unavailable.has(task.id)) {
+            task.state = "stale";
+            append("stale", { task: task.id, trigger: "Behavior unavailable" });
+          }
+        save(tasks);
+      }
       for (const task of tasks) {
-        if (task.state === "queued" && task.identity && versionBlocked(db, task.identity)) {
-          task.state = "stale";
-          append("stale", { task: task.id, trigger: "Behavior unavailable" });
-          save(tasks);
-          continue;
-        }
         if (task.state !== "queued" || !state) continue;
         if (
           state.view.used >= state.view.limit ||
