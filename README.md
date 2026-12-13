@@ -1,8 +1,65 @@
 # Tolkito
 
 Tolkito is a local writing studio in development for creators of short videos.
-The goal is to let one creator direct a room of collaborators, interrupt a draft,
-and trace a line back to the discussion and decisions behind it.
+The creator directs a conversation between an Interviewer, Director, Writer,
+Critic and Editor. The goal is to let the creator interrupt a draft, compare
+suggestions and trace a line back to the decision behind it.
 
-This repository starts with offline validation. There is no installable studio
+## Current scope
+
+This checkout contains an offline durability lab. It tests what survives when a
+writing session stops unexpectedly. There is no installable studio, browser UI
 or live model integration yet.
+
+Consider a Writer who has just said “The bus stopped.” The creator changes the
+ending and the old request emits another sentence. The first sentence should
+still be there tomorrow. The second must never enter the draft. Opening the
+room must never restart a request.
+
+## Run the lab
+
+Use Linux with Node 22.23.4, npm 10.9.9 and a writable local temporary
+directory. The lab checks the **SQLite bundled with Node** for FTS5, WAL,
+FULL synchronization, foreign keys and SQLite 3.51.3 or newer. The standalone
+SQLite CLI is independent. Node warns that its SQLite API is experimental.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm test
+npm run test:layer -- 01 01.3
+```
+
+The last command runs only interruption and recovery controls. The tests need
+no credentials, model, GPU or network after dependency installation. A missing
+test selection fails. For a cached installation add `--offline` to `npm ci`.
+
+## How the experiment works
+
+```mermaid
+flowchart LR
+    Driver[Scenario driver] -->|commands and faults| Child[Disposable process]
+    Child <-->|intent and committed output| DB[(SQLite)]
+    Child -->|authorized attempt| Engine[Dispatch adapter]
+    Engine --> Provider[Scripted provider]
+    Provider -->|request observed| Driver
+    Child -->|snapshot and cursor| Driver
+```
+
+Only the parent can end its test child at a crash barrier. It retains the
+request count across restarts. Each case owns a new temporary directory.
+The results cover process loss and simulated storage refusal. They say
+nothing about power failures, real billing, creative quality or UI latency.
+
+## Development
+
+- [Labs](labs/README.md) describes the experimental boundary. See the
+  [recovery contract](labs/durability/README.md) and
+  [optional comparison](labs/durability/comparison/README.md).
+- [Tests](tests/README.md) documents case selection and [fixtures](tests/fixtures/README.md).
+- Run `npm run check` for strict TypeScript, formatting and lint checks.
+  Run `npm run privacy` to inspect the Git index and check package contents.
+  Pattern matching is a backstop. Review the complete diff before sharing it.
+
+Keep real profiles, credentials and run logs out of Git. This package is
+private and its package allowlist contains only this overview and the manifest.
