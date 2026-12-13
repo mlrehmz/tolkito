@@ -7,7 +7,7 @@ suggestions and trace a line back to the decision behind it.
 
 ## Current scope
 
-This checkout contains an offline durability lab. It tests what survives when a
+This checkout contains offline validation labs. The first tests what survives when a
 writing session stops unexpectedly. There is no installable studio, browser UI
 or live model integration yet.
 
@@ -63,3 +63,12 @@ nothing about power failures, real billing, creative quality or UI latency.
 
 Keep real profiles, credentials and run logs out of Git. This package is
 private and its package allowlist contains only this overview and the manifest.
+
+## Workspace and retrieval studies
+
+Open the [workspace comparison](labs/ux/index.html) in a browser to try three
+scripted designs for the same short film. Switching designs resets the trial.
+See the [review sheet](labs/ux/README.md) for the tasks.
+
+Run `npm run test:layer -- 02` for the [retrieval study](labs/retrieval/README.md).
+Living Room opens by default. Synthetic relevance labels remain provisional.

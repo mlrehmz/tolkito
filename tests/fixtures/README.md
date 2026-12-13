@@ -23,3 +23,4 @@ Run `npm run test:layer -- 01` for interruption and late text, then `npm run che
 ## Change impact
 
 Version changes require rerunning all affected candidate comparisons and [tests](../README.md).
+See [F2](context/README.md) for scoped tone and isolation.

@@ -23,3 +23,5 @@ Run `npm run test:layer -- 01` including lost acknowledgments, then `npm run che
 ## Change impact
 
 Revisit affected fixtures, comparison decisions and future application contract tests.
+Layer 02 compares [retrieval](retrieval/README.md) and [workspace designs](ux/README.md) using synthetic data.
+The optional [provider probe](providers/README.md) uses only synthetic retrieval evidence.

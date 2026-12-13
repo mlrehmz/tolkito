@@ -37,6 +37,7 @@ const MACHINE_PATH_PATTERNS = [
 
 const SECRET_PATTERNS = [
   /-----BEGIN\s+(?:(?:RSA|EC|OPENSSH|DSA)\s+)?PRIVATE\s+KEY-----/gi,
+  /\b(?:gsk|cfut)_[A-Za-z0-9_-]{20,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,

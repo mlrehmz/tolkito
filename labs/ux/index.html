@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Tolkito · Workspace study</title>
+    <link rel="stylesheet" href="studio.css">
+  </head>
+  <body>
+    <header>
+      <strong class="logo"
+        ><svg width="27" height="27" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+          <path d="M2 5h14v12H9l-6 5V5zm16 6h12v14h-1v4l-6-4H12v-6h6z" />
+        </svg
+        >Tolkito</strong
+      >
+      <nav aria-label="Workspace design">
+        <a href="#editorial">Editorial Studio</a><a href="#precision">Precision Workspace</a
+        ><a href="#living">Living Room</a>
+      </nav>
+      <button type="button" id="layout" popovertarget="preferences">☷ Layout</button>
+      <div popover id="preferences">
+        <small>Visible panels</small>
+        <label>Project <input id="projectView" type="checkbox" checked></label>
+        <label>Conversation <input id="roomView" type="checkbox" checked></label>
+        <label>Script <input id="draftView" type="checkbox" checked></label>
+        <hr>
+        <label>Reading font <select id="face"><option value="inherit">Theme</option><option value="system-ui">Sans</option><option value="Georgia, serif">Serif</option></select></label>
+        <label>Text size <input id="size" type="range" min="100" max="135" value="100" step="5"></label>
+        <label>Panel opacity <input id="alpha" type="range" min="60" max="100" value="100"></label>
+        <button type="button" id="restore">Restore defaults</button>
+      </div>
+    </header>
+    <main id="workspace">
+      <aside>
+        <div class="poster">
+          <svg viewBox="0 0 260 150" aria-hidden="true" width="260" height="150">
+            <rect width="260" height="150" fill="#233753" />
+            <circle cx="186" cy="62" r="40" fill="#ffca83" />
+            <path
+              fill="#995a56"
+              d="M0 108V65h25v12h16V47h24v32h36V69h56v15h17V63h28v23h35V50h23v68Z"
+            />
+            <path
+              fill="#111f38"
+              d="M0 95h72V40h3V26h3V11h2v15h3v14h3v55h9q14-28 28 0h50V84h24v11h29V75h34v75H0Z"
+            />
+            <path d="M0 129h260" stroke="#deb78c" stroke-dasharray="38 11" />
+            <g transform="translate(102 90)">
+              <rect width="108" height="32" rx="6" fill="#ed8051" />
+              <path d="M3 5h100v14H3Z" fill="#ffdd9b" />
+              <path
+                d="M16 5v14m14-14v14M44 5v14M58 5v14M72 5v14M86 5v14"
+                stroke="#542e33"
+                stroke-width="3"
+              />
+              <circle cx="18" cy="32" r="7" fill="#090e1f" />
+              <circle cx="88" cy="32" r="7" fill="#090e1f" />
+            </g>
+            <path stroke="#ead1a4" d="M12 31h5m-2-2v5m98 16h5m-3-3v5m121-30h4m-2-2v4" />
+          </svg>
+        </div>
+        <div class="project">
+          <small>Short film · 00:30</small>
+          <h1>The Last Bus</h1>
+          <p>Casablanca, 11:58 pm. A driver waits for one last passenger.</p>
+        </div>
+        <div class="cast">
+          <small>In the room · 5</small>
+          <div id="people"></div>
+        </div>
+        <div class="network">
+          <button type="button" id="connection">Simulate disconnect</button
+          ><button type="button" id="reset">Reset study</button>
+        </div>
+      </aside>
+      <div class="tabs">
+        <button type="button" id="roomTab">Conversation</button
+        ><button type="button" id="draftTab">Script · v5</button>
+      </div>
+      <section class="room">
+        <div class="bar">
+          <h2>Conversation</h2>
+          <button type="button" id="start" class="primary">Start debate</button>
+        </div>
+        <div id="notice" role="status">Scripted study · 5 collaborators</div>
+        <section id="feed" aria-label="Room history"></section>
+        <button type="button" id="latest" hidden>Jump to latest ↓</button>
+        <form>
+          <textarea
+            aria-label="Direction"
+            dir="auto"
+            rows="2"
+            placeholder="What should change?"
+          ></textarea>
+          <div class="controls">
+            <select aria-label="Recipient" id="recipient"></select
+            ><button type="submit" class="primary">Send ↑</button>
+          </div>
+        </form>
+      </section>
+      <section class="draft">
+        <div class="bar">
+          <h2>Script</h2>
+          <small id="revision">Draft · v5</small>
+        </div>
+        <section class="paper" aria-label="Current draft">
+          <small>00:00 &nbsp; / &nbsp; Opening</small>
+          <p id="hook">
+            At 11:58, the last bus out of Casablanca is empty. The driver is still waiting.
+          </p>
+          <button type="button" data-show="conflict">Compare edits · v4 / v5</button>
+          <hr>
+          <small>00:09 &nbsp; / &nbsp; Turn</small>
+          <p>A boy runs up to the door. “Who are you waiting for?”</p>
+          <p lang="ar" dir="rtl">السائق يبتسم ويقول: «أمي».</p>
+          <button type="button" data-show="why">Why this line?</button>
+          <hr>
+          <small>00:20 &nbsp; / &nbsp; Ending</small>
+          <p id="ending">
+            Across the street, a woman in a blue coat locks the bakery. He turns on the lights.
+          </p>
+          <div class="note">
+            <small>Pending approval · Editor</small>
+            <p>End on the sound of the doors opening.</p>
+            <button type="button" data-show="ending">Review ending →</button>
+          </div>
+        </section>
+      </section>
+    <button type="button" class="grip" id="projectSplit" aria-label="Resize project" title="Drag or use arrow keys to resize project"></button>
+      <button type="button" class="grip" id="split" aria-label="Resize conversation and script" title="Drag or use arrow keys to resize conversation and script"></button>
+    </main>
+    <dialog aria-labelledby="decision-title">
+      <div id="details"></div>
+      <button type="button" id="close">Close</button>
+    </dialog>
+    <script src="scenario.js"></script>
+    <script src="layout.js"></script>
+    <script src="room.js"></script>
+  </body>
+</html>

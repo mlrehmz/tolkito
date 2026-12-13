@@ -23,3 +23,4 @@ Run `npm run test:layer -- 01` for process loss and storage faults, then `npm ru
 ## Change impact
 
 Keep [lab](../labs/README.md) seams and fixture expectations synchronized with case selection.
+See [Layer 02](02/README.md) for retrieval and workspace review.
