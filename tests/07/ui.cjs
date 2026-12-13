@@ -104,13 +104,15 @@ const { chromium } = require("playwright-core");
       .getByLabel("Direction", { exact: true })
       .fill("Write the updated opening and ending");
     await page.locator("#send").click();
-    await page.locator(".turn-state").filter({ hasText: "Saved" }).last().waitFor();
+    await page.waitForFunction(
+      () =>
+        Array.from(document.querySelectorAll(".turn-state")).filter(
+          (e) => e.textContent === "Saved",
+        ).length === 2,
+    );
     assert.equal(calls.length, 2);
     assert.match(calls[1], /Make only the opening playful/);
     assert.doesNotMatch(calls[1], /inert correction/);
-    await page.waitForFunction(() =>
-      Array.from(document.querySelectorAll(".turn-state")).some((e) => e.textContent === "Saved"),
-    );
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Remove source", exact: true }).click();
     await page.getByText("No saved memory sources.", { exact: true }).waitFor();

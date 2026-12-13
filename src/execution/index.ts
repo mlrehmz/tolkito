@@ -7,12 +7,21 @@ export function scheduler(store: Store, provider: Provider) {
   let busy = false,
     closed = false,
     pending = false;
-  let comparison: { id: string; controller: AbortController } | undefined;
-  let active: { cursor: number; task: string; controller: AbortController } | undefined;
+  let comparison:
+    | { id: string; controller: AbortController; role: string; versions: number[] }
+    | undefined;
+  let active:
+    | { role?: string; version?: number; cursor: number; task: string; controller: AbortController }
+    | undefined;
   async function run(claim: Extract<Outcome, { kind: "claim" }>) {
     const { task, attempt, brief, text } = claim;
     const controller = new AbortController();
-    active = { task, controller, cursor: claim.cursor };
+    active = {
+      task,
+      controller,
+      cursor: claim.cursor,
+      ...(claim.identity ? { role: claim.identity.role, version: claim.identity.version } : {}),
+    };
     let buffer = "",
       sequence = 0,
       received = 0;
@@ -101,7 +110,12 @@ export function scheduler(store: Store, provider: Provider) {
         if (claim.kind === "claim") await run(claim);
         else if (claim.kind === "comparison") {
           const controller = new AbortController();
-          comparison = { id: claim.study.id, controller };
+          comparison = {
+            id: claim.study.id,
+            controller,
+            role: claim.study.baseline.role,
+            versions: [claim.study.baseline.version, claim.study.variant.version],
+          };
           const result = await compare(
             claim.study,
             provider,
@@ -126,6 +140,19 @@ export function scheduler(store: Store, provider: Provider) {
     },
     dispose(id: string) {
       if (comparison?.id === id) comparison.controller.abort();
+    },
+    invalidateBehavior(role: string, cursor: number, version?: number) {
+      if (
+        active?.role === role &&
+        cursor > active.cursor &&
+        (version === undefined || version === active.version)
+      )
+        active.controller.abort();
+      if (
+        comparison?.role === role &&
+        (version === undefined || comparison.versions.includes(version))
+      )
+        comparison.controller.abort();
     },
     invalidateMemory(cursor: number) {
       comparison?.controller.abort();

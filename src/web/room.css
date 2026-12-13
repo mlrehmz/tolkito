@@ -821,3 +821,21 @@ select {
 #evolutionNotice {
   color: var(--muted);
 }
+
+#evaluation {
+  max-inline-size: min(92vw, 54rem);
+  max-block-size: 88vh;
+  overflow: auto;
+  color: inherit;
+  background: var(--panel, Canvas);
+}
+#evaluation pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#evaluation form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}

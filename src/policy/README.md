@@ -91,3 +91,5 @@ Mode changes cannot grant tools or lift required confirmations. Recheck with `np
 Layer 07 · See [context](../context/README.md) for scoped evidence, revision checks and deletion tests.
 
 Layer 09 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
+
+Layer 10 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.

@@ -49,3 +49,5 @@ Layer 08 · See [script revisions](../scripts/README.md) for approved export, at
 Script commands commit the latest projection and a receipt in one transaction. Each revision keeps its own parent, decision or output reference, author, exact sections and rationale. The projection is capped at 240,000 serialized bytes so it fits a single feed event. A rejected write leaves the previous projection intact. Removing source evidence also clears dependent generated sections and their approvals.
 
 Layer 09 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
+
+Layer 10 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.

@@ -1,6 +1,7 @@
 import type { FeedEvent, Result, Scope } from "../studio/contracts.js";
 import { conversations } from "./conversations.js";
 import { directionControls } from "./direction.js";
+import { evaluationControls } from "./evaluation.js";
 import { evolutionControls } from "./evolution.js";
 import { inspector } from "./inspector.js";
 import { bindLayout } from "./layout.js";
@@ -54,6 +55,15 @@ const script = scriptControls(
     }
   },
 );
+const evaluation = evaluationControls(
+  element<HTMLDialogElement>("evaluation"),
+  (action) => submit({ op: "evaluate", action }),
+  (id) => submit({ op: "evolve", action: { kind: "dispose", id } }),
+  async (query) => {
+    if (!scope || !connected || saving || pending) return;
+    return command({ ...query, scope });
+  },
+);
 const evolution = evolutionControls(
   element("evolution"),
   (action) => submit({ op: "evolve", action }),
@@ -62,6 +72,8 @@ const evolution = evolutionControls(
     const result = await command({ op: "experiments", scope });
     if (result.kind === "experiments") return result.view;
   },
+  evaluation.launch,
+  evaluation.releases,
 );
 let pendingView = "";
 type Turn = {
@@ -503,6 +515,7 @@ function resetProjection() {
   studioDirection.reset();
   memory.reset();
   evolution.reset();
+  evaluation.close();
   script.reset();
   view.feed.replaceChildren();
   view.output.textContent = "Reloading committed text…";

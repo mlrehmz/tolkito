@@ -21,3 +21,5 @@ Run `npm run test:layer -- 09`, `npm test` and `npm run test:ui`. Include interr
 ## Change impact
 
 Recheck behavior pins, storage recovery, approvals, isolation and the web inspector.
+
+Layer 10 · See [evolution](./README.md) for isolated attempts, version-bound authority and concealed judgments.

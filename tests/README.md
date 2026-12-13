@@ -39,3 +39,5 @@ Layer 07 · See [context](07/README.md) for scoped evidence, revision checks and
 Layer 08 · See [script revisions](../src/scripts/README.md) for approved export, attribution and stale edits.
 
 Layer 09 · See [evolution](../src/evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
+
+Layer 10 · See [evolution](../src/evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.

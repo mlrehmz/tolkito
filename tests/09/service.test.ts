@@ -162,7 +162,21 @@ test("09.5 withdrawing source material removes observations and experiment deriv
     },
   });
   await proposal(r);
+  const source = (await inspect(r)).observations[0]?.source;
+  assert.ok(source);
   await r.issue({ op: "memory", action: { kind: "remove", id: "x", confirm: true } });
+  assert.equal(
+    (
+      await r.execute({
+        op: "evolve",
+        id: "withdrawn",
+        scope: r.scope,
+        expected: (await r.feed()).length,
+        action: { kind: "observe", source, tactic: "old" },
+      })
+    ).kind,
+    "error",
+  );
   assert.doesNotMatch(JSON.stringify(await inspect(r)), /SCENE_ONLY|scene-first mystery opening/);
 });
 test("09.3 new proposal invalidates old consent and never runs on startup", async (t) => {

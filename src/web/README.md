@@ -72,3 +72,5 @@ blind judgment or promotion controls exist in Layer 09. Refresh preserves form d
 
 `node tests/09/ui.cjs` exercises this boundary in real Chromium with a local scripted
 provider. Recheck the evolution service, runner and HTTP asset map with UI changes.
+
+Layer 10 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
