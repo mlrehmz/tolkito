@@ -55,3 +55,5 @@ Route authenticated direction edits through the room command boundary. Recheck w
 Layer 07 · See [context](../context/README.md) for scoped evidence, revision checks and deletion tests.
 
 Layer 08 · See [script revisions](../scripts/README.md) for approved export, attribution and stale edits.
+
+Layer 09 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.

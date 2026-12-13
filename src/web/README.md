@@ -56,3 +56,19 @@ editor, and export selects an approved immutable revision through the service.
 The script workspace scrolls independently of room history. Panel visibility and resize
 retain its DOM, text selection and scroll position. Local drafts never persist in browser
 storage. Run `node tests/08/ui.cjs` after a build for the scripted two-tab journey.
+
+Layer 09 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
+
+`evolution.ts` owns the creator's explicit Behavior experiments panel. Opening or
+refreshing fetches metadata through `experiments`; ordinary feed invalidations and
+command receipts only mark that metadata stale. Completed production event IDs can
+be recorded as task observations and attributed authors; proposal evidence selects
+recorded observation source IDs. The proposal form pins the exact stable revision,
+shows its manifest, and records a removal or replacement, falsifiable gain,
+counterexample, risk, protected traits, context budget and bounded paired plan.
+Saved proposals remain inert until exact experiment authorization and a separate
+local run. Protected persona approval is explicit. Results remain sealed; no output,
+blind judgment or promotion controls exist in Layer 09. Refresh preserves form drafts.
+
+`node tests/09/ui.cjs` exercises this boundary in real Chromium with a local scripted
+provider. Recheck the evolution service, runner and HTTP asset map with UI changes.

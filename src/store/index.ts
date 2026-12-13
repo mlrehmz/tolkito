@@ -112,7 +112,12 @@ async function openProfile(directory: string): Promise<Store> {
     internal: submit,
     async execute(request) {
       const result = await submit(request);
-      if (result.kind === "claim" || result.kind === "idle")
+      if (
+        result.kind === "claim" ||
+        result.kind === "comparison" ||
+        result.kind === "checkpoint" ||
+        result.kind === "idle"
+      )
         throw new Error("Unexpected internal outcome");
       return result;
     },

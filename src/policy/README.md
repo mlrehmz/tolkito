@@ -89,3 +89,5 @@ Layer 05 · [Agent invitations](../agents/README.md) select scoped sessions and 
 Mode changes cannot grant tools or lift required confirmations. Recheck with `npm run test:layer -- 06` and `npm test`.
 
 Layer 07 · See [context](../context/README.md) for scoped evidence, revision checks and deletion tests.
+
+Layer 09 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.

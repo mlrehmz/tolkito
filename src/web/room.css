@@ -779,3 +779,45 @@ select {
   letter-spacing: 0;
   max-width: 55%;
 }
+
+#evolution {
+  flex: none;
+  max-height: 55%;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  padding: 4px 6%;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#evolutionBody :is(form, label) {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px;
+}
+#evolution :is(input:not([type="checkbox"]), textarea, select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+#evolution pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+#evolutionStudies > section,
+#evolutionObservations > p {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+#evolution summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+#evolutionNotice {
+  color: var(--muted);
+}
