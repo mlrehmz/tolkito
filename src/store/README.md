@@ -33,3 +33,5 @@ Layer 04 integration with [execution](../execution/README.md) and [web](../web/R
 ## Durable turns
 
 Schema 1 also stores bounded task metadata and typed events. No DDL change or migration is required. Only unfinished tasks occupy the 128 task slots. A single worker accepts 120 ordinary operations with eight additional places reserved for controls and execution writes. Pending controls precede ordinary reads. All replay derives from committed events. A recovery image remains read-only. Opening a live profile converts inherited queues to held and active attempts to uncertain before it reports ready. See [turn checks](../../tests/04/README.md).
+
+When a source deletion redacts a visible recovery note, the same transaction appends one content-free deletion event. This advances the image cursor for reconnecting readers. Absent and already redacted notes produce no events.

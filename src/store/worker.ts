@@ -153,11 +153,28 @@ function redactMessage(event: string) {
 function synchronizeDeletions() {
   if (!restoreSource) return;
   const deleted = sourceDeletions(restoreSource, restoreScope ?? "");
+  if (!deleted.length) return;
 
   db.exec("BEGIN IMMEDIATE");
   try {
+    const visible = db.prepare(
+      "SELECT 1 FROM events WHERE id=? AND type='message' AND payload IS NOT NULL",
+    );
     for (const id of deleted) {
+      // Only this image's visible notes need a notification. The redaction and
+      // its new cursor must commit together for connected and returning readers.
+      if (!visible.get(id)) continue;
       redactMessage(id);
+      db.prepare(`INSERT INTO events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links)
+       VALUES(?,?,?,?,?,'system','[]','deleted',NULL,?,?)`).run(
+        randomUUID(),
+        scope.project,
+        scope.timeline,
+        scope.room,
+        scope.thread,
+        randomUUID(),
+        JSON.stringify([{ type: "deletes", event: id }]),
+      );
     }
     db.exec("COMMIT");
   } catch (error) {

@@ -152,7 +152,7 @@ test("03.5 backup restores separately and current deletion revokes restored text
   );
   assert.deepEqual(await restored.execute({ op: "read", scope: room.scope }), {
     kind: "page",
-    cursor: receipt.cursor,
+    cursor: receipt.cursor + 1, // The image publishes a deletion for incremental readers.
     messages: [],
   });
 });

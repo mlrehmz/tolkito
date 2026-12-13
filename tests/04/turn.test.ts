@@ -114,3 +114,60 @@ test("04.2 recovery images expose committed Writer history without mutation", as
     await image.close();
   }
 });
+
+test("04.3 recovery readers replay a source deletion exactly once after their saved cursor", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "image-feed-"));
+  const app = await openApp(dir);
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const room = await app.execute({ op: "open" });
+  assert(room.kind === "room");
+  const { scope } = room;
+  const note = await app.execute({
+    op: "post",
+    scope,
+    expected: 0,
+    id: "first",
+    text: "Revoked note",
+  });
+  assert(note.kind === "receipt");
+  const destination = join(dir, "restore");
+  assert.equal((await app.execute({ op: "backup", destination })).kind, "backup");
+  const image = await openApp(destination);
+  try {
+    const feed = { op: "feed", scope, after: 0 };
+    const initial = await image.execute(feed);
+    assert(initial.kind === "feed" && initial.events[0]?.text === "Revoked note");
+    assert.equal(
+      (
+        await app.execute({
+          op: "delete",
+          scope,
+          id: "remove",
+          expected: 1,
+          confirm: true,
+          event: note.event,
+        })
+      ).kind,
+      "receipt",
+    );
+    const query = { ...feed, after: initial.cursor };
+    const update = await image.execute(query);
+    assert(update.kind === "feed");
+    assert.deepEqual(
+      update.events.map((e) => [e.type, e.task]),
+      [["deleted", note.event]],
+    );
+    assert.deepEqual(await image.execute(query), update);
+    assert.deepEqual(await image.execute({ ...feed, after: update.cursor }), {
+      kind: "feed",
+      cursor: update.cursor,
+      events: [],
+    });
+    assert(!JSON.stringify(await image.execute(feed)).includes("Revoked note"));
+  } finally {
+    await image.close();
+  }
+});
