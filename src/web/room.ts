@@ -237,7 +237,11 @@ function taskControls(task: string, item: Turn) {
 /** Cursor advances only after an event is applied, never from a command receipt. */
 function apply(event: FeedEvent) {
   if (!Number.isSafeInteger(event.cursor) || event.cursor <= cursor) return;
-  if (event.type === "memory" && event.cursor > replayHead) {
+  if (
+    (event.type === "memory" ||
+      (event.type === "stale" && event.trigger === "reference approval expired")) &&
+    event.cursor > replayHead
+  ) {
     connected = false;
     resetProjection();
     controls();
