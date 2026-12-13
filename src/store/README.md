@@ -37,3 +37,7 @@ Schema 1 also stores bounded task metadata and typed events. No DDL change or mi
 When a source deletion redacts a visible recovery note, the same transaction appends one content-free deletion event. This advances the image cursor for reconnecting readers. Absent and already redacted notes produce no events.
 
 Layer 05 · [Agent invitations](../agents/README.md) select scoped sessions and pinned behavior. Addressing never grants access. Recheck attributed history and inspector evidence with [05](../../tests/05/README.md).
+
+## Studio direction · 06
+
+Commit plan changes and dispatch reservations with room events. Recheck with `npm run test:layer -- 06` and `npm test`.

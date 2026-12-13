@@ -1,5 +1,6 @@
 import type { FeedEvent, Result, Scope } from "../studio/contracts.js";
 import { conversations } from "./conversations.js";
+import { directionControls } from "./direction.js";
 import { inspector } from "./inspector.js";
 import { bindLayout } from "./layout.js";
 import { follow } from "./stream.js";
@@ -32,6 +33,9 @@ const view = {
 };
 const chat = conversations(view.feed, view.input);
 const evidence = inspector();
+const studioDirection = directionControls(element("studioDirection"), (action) =>
+  submit({ op: "direct", action }),
+);
 let pendingView = "";
 type Turn = {
   row: HTMLElement;
@@ -77,6 +81,7 @@ let readOnly = false;
 let queuePaused = false;
 view.queue.onclick = () => void submit({ op: queuePaused ? "resumeRoom" : "pauseRoom" });
 function controls() {
+  studioDirection.available(!readOnly && connected && !saving && !pending);
   view.queue.hidden = !writerAvailable;
   view.queue.disabled = !connected || saving || !!pending;
   view.queue.textContent = queuePaused ? "Resume queue" : "Pause queue";
@@ -184,6 +189,10 @@ function taskControls(task: string, item: Turn) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;
+    if (op === "resume" && task.startsWith("studio-") && item.attempt) {
+      button.disabled = true;
+      button.title = "This studio attempt has run. Assign a new plan to continue.";
+    }
     button.onclick = () => {
       if (op === "steer") {
         const text = view.input.value.trim();
@@ -208,7 +217,7 @@ function taskControls(task: string, item: Turn) {
   };
   if (["queued", "running", "resumed"].includes(item.phase)) {
     add("Pause", "pause");
-    add("Redirect", "steer");
+    if (!task.startsWith("studio-")) add("Redirect", "steer");
     add("Cancel", "cancel");
   }
   if (["held", "paused", "interrupted"].includes(item.phase)) {
@@ -222,6 +231,7 @@ function taskControls(task: string, item: Turn) {
 /** Cursor advances only after an event is applied, never from a command receipt. */
 function apply(event: FeedEvent) {
   if (!Number.isSafeInteger(event.cursor) || event.cursor <= cursor) return;
+  if (event.direction) studioDirection.observe(event.direction);
   if (event.type === "roomPaused" || event.type === "roomResumed") {
     queuePaused = event.type === "roomPaused";
     announce(queuePaused ? "Queue paused · current work may continue" : "Queue resumed");
@@ -229,18 +239,32 @@ function apply(event: FeedEvent) {
   update(() => {
     if (
       event.type === "message" ||
+      event.type === "resolve" ||
+      event.type === "issue" ||
+      event.type === "similarity" ||
       (event.type === "queued" && event.text !== undefined) ||
       (event.text && ["stopping", "interrupted"].includes(event.type))
     ) {
       if (!messages.has(event.event)) {
+        const studio = event.sender === "system" || event.type === "similarity";
         const item = row(
-          event.recipients ? `You → ${event.recipients.join(", ")}` : "You",
-          event.text ?? "",
+          studio
+            ? event.recipients
+              ? `Studio → ${event.recipients.join(", ")}`
+              : "Studio"
+            : event.recipients
+              ? `You → ${event.recipients.join(", ")}`
+              : "You",
+          event.type === "similarity"
+            ? "Similar wording · review this contribution. Work continues within the existing limits."
+            : studio && event.type === "queued"
+              ? `Scheduled · ${event.trigger ?? "contribution"}`
+              : (event.text ?? ""),
           event.event,
         );
         item.article.dataset.roles = event.recipients?.join(",") ?? event.role ?? "";
         chat.filter(item.article);
-        item.article.classList.add("creator");
+        item.article.classList.add(studio ? "studio-message" : "creator");
         messages.set(event.event, item.article);
       }
     }
@@ -409,6 +433,7 @@ function resetProjection() {
   activeTask = "";
   latestTask = "";
   evidence.reset();
+  studioDirection.reset();
   view.feed.replaceChildren();
   view.output.textContent = "Reloading committed text…";
   view.outputState.textContent = "Reloading";

@@ -50,3 +50,7 @@ Layer 04 integration with [execution](../execution/README.md) and [web](../web/R
 Layer 05 · [Agent invitations](../agents/README.md) select scoped sessions and pinned behavior. Addressing never grants access. Recheck attributed history and inspector evidence with [05](../../tests/05/README.md).
 
 A send accepts one to five role names in recipients, a replyTo batch or completion ID and an independent flag. The first invitation event owns the creator message. Other tasks link to it. The receipt covers the entire transaction and returns the last cursor. For an ordinary reply the service quotes only committed batches of the referenced attempt up to that event, limited to 128 batches and 32,000 bytes including direction. Independent replies retain attribution but send only the new direction.
+
+## Studio direction · 06
+
+Direct commands and feed projections carry revision-bound decisions. Recheck with `npm run test:layer -- 06` and `npm test`.

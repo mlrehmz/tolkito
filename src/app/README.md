@@ -47,3 +47,7 @@ unavailability return 400, 403, 409 and 503 respectively. The compiled service s
 Layer 04 integration with [execution](../execution/README.md) and [web](../web/README.md) requires scoped feed authorization, bounded replay and interruption checks in [04](../../tests/04/README.md).
 
 Layer 05 · [Agent invitations](../agents/README.md) select scoped sessions and pinned behavior. Addressing never grants access. Recheck attributed history and inspector evidence with [05](../../tests/05/README.md).
+
+## Studio direction · 06
+
+Route authenticated direction edits through the room command boundary. Recheck with `npm run test:layer -- 06` and `npm test`.

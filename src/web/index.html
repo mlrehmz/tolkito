@@ -30,6 +30,32 @@
     <div id="tabs" role="tablist" aria-label="Room panels" hidden><button id="roomTab" type="button" role="tab" aria-selected="true">Conversation</button><button id="draftTab" type="button" role="tab" aria-selected="false">Output</button></div>
     <section id="room" class="panel" aria-labelledby="roomTitle">
       <div class="bar"><h2 id="roomTitle">Conversation</h2><div class="actions"><button id="queue" type="button" hidden>Pause queue</button><button id="reconnect" type="button" hidden>Reconnect</button><button id="stop" type="button" disabled>Stop <kbd>Esc</kbd></button></div></div>
+      <section id="studioDirection" aria-label="Studio direction controls">
+        <div class="direction-heading"><button id="directionToggle" aria-label="Studio direction" type="button" aria-expanded="false" aria-controls="directionBody">Studio direction</button><small id="directionStatus">Start with a brief</small></div>
+        <div id="directionBody" hidden>
+          <p class="direction-help">Tell the Interviewer what you want to make. Use the defaults to skip, or refine these answers at any time. Each answer allows up to 1024 UTF-8 bytes. The session limit is 1–32 generations and stays fixed when refining.</p>
+          <form id="briefForm" class="brief-fields">
+            <label>Format <input id="briefFormat" maxlength="1024" value="Shorts" required></label>
+            <label>Intent <input id="briefIntent" maxlength="1024" placeholder="What should the audience feel or do?" required></label>
+            <label>Audience <input id="briefAudience" maxlength="1024" value="General audience" required></label>
+            <label>Constraints <input id="briefConstraints" maxlength="1024" value="A concise, original short" required></label>
+            <label>Generation limit <input id="directionLimit" type="number" min="1" max="32" value="8" required></label>
+            <div class="direction-actions"><button id="saveBrief" class="primary" type="submit">Use brief</button><button id="skipBrief" type="button">Skip interview · use defaults</button></div>
+          </form>
+          <label class="direction-mode">Collaboration mode <select id="collaborationMode"><option value="collaborative">Collaborative</option><option value="supervised">Supervised</option><option value="autonomous">Autonomous</option></select></label>
+          <p class="direction-help" id="modeHelp">Confirm the brief, direction and major decisions.</p>
+          <button id="planToggle" aria-label="Plan &amp; manual controls" type="button" aria-expanded="false" aria-controls="planBody">Plan &amp; manual controls</button>
+          <div id="planBody" hidden>
+            <ol id="directionPlan" aria-label="Current studio plan"></ol><section id="directionOffers" aria-label="Offered investigations" hidden></section>
+            <button id="useTemplate" type="button">Use Shorts template</button>
+            <form id="invitationForm"><p class="direction-help">Invite one bounded contribution after brief approval. Select an upcoming stage for a subscription, or a completed stage for a challenge, coaching or investigation. No tools are granted. A specialist ends after one attempt or five minutes.</p><label>Participant <select id="invitationRole" aria-label="Participant"><option>Writer</option><option>Critic</option><option>Interviewer</option><option>Director</option><option>Editor</option></select></label><label>Contribution <select id="invitationTrigger" aria-label="Contribution"><option value="subscription">One-time invitation</option><option value="subscribe">Subscribe after stage</option><option value="volunteer">Volunteer investigation</option><option value="challenge">Peer challenge</option><option value="coaching">Coaching</option><option value="specialist">Temporary specialist</option></select></label><label>Target stage <select id="invitationStage" aria-label="Target stage"><option value="">No stage · one-off invitation</option></select></label><label>Contribution purpose <input id="invitationText" maxlength="1024" required></label><button type="submit">Invite contribution</button></form>
+            <form id="planForm"><label>Manual plan JSON <textarea id="manualPlan" rows="3" placeholder="Paste a finite plan with owners, deliverables, criteria, needs, tools and limits" required></textarea></label><label>Reason for revision <input id="planReason" maxlength="1024" required></label><button type="submit">Assign plan manually</button></form>
+            <form id="resolutionForm"><label>Decision or unresolved issue <textarea id="resolutionText" rows="2" maxlength="1024" required></textarea></label><div class="direction-actions"><button id="finishDirection" type="submit">Finish manually</button><button id="raiseIssue" type="button">Request further critique</button></div></form>
+          </div>
+        </div>
+        <section id="pendingDecision" aria-label="Pending decisions" hidden><div><b id="pendingLabel"></b><button id="previewDecision" type="button" aria-expanded="false" aria-controls="decisionPreview">Preview</button></div><pre id="decisionPreview" hidden></pre><div class="direction-actions"><button id="acceptDecision" class="primary" type="button">Accept</button><button id="rejectDecision" type="button">Reject</button><button id="discussDecision" type="button">Discuss</button><button id="proposePlan" type="button" hidden>Ask Director for plan</button></div></section>
+        <p id="directionNotice" role="status"></p>
+      </section>
       <p id="notice" role="status" aria-live="polite" aria-atomic="true">Connecting…</p>
       <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: The history is a scrollable reading region requiring keyboard access. -->
       <section id="feed" aria-label="Room history" tabindex="0"></section>

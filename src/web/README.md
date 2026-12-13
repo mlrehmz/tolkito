@@ -31,3 +31,11 @@ Choose Redirect to replace a turn's instruction with the text in the composer. S
 Layer 05 · [Agent invitations](../agents/README.md) select scoped sessions and pinned behavior. Addressing never grants access. Recheck attributed history and inspector evidence with [05](../../tests/05/README.md).
 
 conversations.ts owns one in-memory draft, reply target, search and scroll position per role view. inspector.ts renders per-attempt evidence from committed events. The timeline and authorization boundary remain unchanged when switching views. Missing timing or usage on older events is shown as unavailable.
+
+## Studio direction · 06
+
+Render the current brief and pending decision with inline controls. Recheck with `npm run test:layer -- 06` and `npm test`.
+
+`direction.ts` projects the committed brief, plan, mode, spend and pending decision. Its collapsible controls retain an unsent brief while new room events arrive. Pending Preview, Accept, Reject and Discuss stay visible when the brief is collapsed. Brief refinements keep the original generation limit. Manual plan JSON, the Shorts template, bounded invitations, material issues and manual decisions use the same command envelope as conversation actions. Server validation remains authoritative; offline, read-only and in-flight states disable mutations. `node tests/06/ui.cjs` exercises the built local service with a scripted provider.
+
+At the brief gate, asking the Director for a plan opens a separate planning approval before spending. Participation controls use the service's `canInvite` projection. Choose a named stage to subscribe after it completes or respond to completed work; proposed investigations require an explicit creator click. Studio attempts use plan revisions for changed work: Redirect is unavailable and a previously run attempt cannot Resume.

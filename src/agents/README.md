@@ -27,3 +27,7 @@ Recheck execution, scoped policy, session isolation, replay and browser inspecto
 The identity ID belongs to a permanent role. The session key combines project, timeline and identity. Presentation and room labels never select a version. The first invitation stores a detached version 1 snapshot in the profile. Later invitations use that persisted selection. The generation stores the exact system brief separately from the complete behavior record. Skill references describe behavior and grant no executable capability.
 
 Explicit recipients take priority over replies, then mentions, then the Writer default. Repeating a role within a single send creates one invitation. An unrecognized mention in automatic routing fails closed. Only creator commands can invite participants. Model output remains inert.
+
+## Studio direction · 06
+
+Plan owners reuse pinned identities, including temporary assignments. Recheck with `npm run test:layer -- 06` and `npm test`.

@@ -568,3 +568,115 @@ select {
     width: 45%;
   }
 }
+#studioDirection {
+  flex: none;
+  max-height: 55%;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  font-family: var(--reading, system-ui), sans-serif;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  padding: 4px 6% 8px;
+  font-size: calc(13px * var(--scale, 1));
+}
+.direction-heading,
+.direction-actions,
+.direction-mode,
+#pendingDecision > div:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.direction-heading {
+  justify-content: space-between;
+}
+#directionStatus {
+  letter-spacing: 0;
+}
+#directionToggle {
+  padding-inline: 0;
+}
+#directionToggle::before,
+#planToggle::before {
+  content: "▸ ";
+}
+#directionToggle[aria-expanded="true"]::before,
+#planToggle[aria-expanded="true"]::before {
+  content: "▾ ";
+}
+.direction-help {
+  color: var(--muted);
+  margin: 4px 0 10px;
+}
+.brief-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 9px;
+}
+#studioDirection :where(label) {
+  display: grid;
+  gap: 4px;
+}
+#studioDirection :is(input, textarea) {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 7px;
+  font: inherit;
+}
+#studioDirection button {
+  font-size: inherit;
+  padding: 6px 10px;
+}
+#studioDirection .direction-mode {
+  display: flex;
+  margin-top: 12px;
+}
+#directionPlan {
+  padding-left: 20px;
+  color: var(--muted);
+}
+#directionPlan li {
+  margin-block: 6px;
+}
+#studioDirection :is(#planForm, #resolutionForm, #invitationForm) {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+#pendingDecision {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin-top: 5px;
+  background: var(--soft);
+}
+#decisionPreview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  max-height: 180px;
+  overflow: auto;
+}
+#directionNotice {
+  margin-top: 8px;
+}
+#directionNotice:empty {
+  display: none;
+}
+@media (max-width: 740px) {
+  #studioDirection {
+    padding-inline: 4%;
+  }
+}
+
+#studioDirection:has(#directionBody:not([hidden])) {
+  resize: vertical;
+}
+#studioDirection select {
+  min-width: 0;
+  max-width: 100%;
+}

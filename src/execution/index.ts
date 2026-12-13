@@ -15,19 +15,35 @@ export function scheduler(store: Store, provider: Provider) {
       sequence = 0,
       received = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    function expired() {
+      if (claim.expires === undefined || Date.now() < claim.expires) return false;
+      controller.abort();
+      buffer = "";
+      return true;
+    }
     let writes = Promise.resolve(true);
     function flush() {
       clearTimeout(timer);
       timer = undefined;
-      if (buffer) {
+      if (!expired() && buffer) {
         const batch = { op: "publish" as const, attempt, sequence: ++sequence, text: buffer };
         buffer = "";
-        writes = writes.then(async (ok) => ok && (await store.internal(batch)).kind === "receipt");
+        writes = writes.then(
+          async (ok) => ok && (expired() || (await store.internal(batch)).kind === "receipt"),
+        );
       }
       return writes;
     }
     let tokens: number | undefined;
     try {
+      if (expired()) {
+        throw new Error("Specialist deadline reached before dispatch");
+      }
+      if (claim.expires !== undefined) {
+        // Abort requests a stop; the provider iterator still owns the occupied slot.
+        deadlineTimer = setTimeout(() => controller.abort(), claim.expires - Date.now());
+      }
       for await (const part of provider.stream({
         brief,
         text,
@@ -35,6 +51,7 @@ export function scheduler(store: Store, provider: Provider) {
         signal: controller.signal,
       })) {
         if (closed) break;
+        expired();
         if (part.type === "done") {
           tokens = part.tokens;
           break;
@@ -42,6 +59,7 @@ export function scheduler(store: Store, provider: Provider) {
         if (controller.signal.aborted || part.sequence <= received) continue;
         // Apply backpressure before collecting another batch from the adapter.
         if (!(await writes)) break;
+        if (expired() || controller.signal.aborted) continue;
         if (
           part.sequence !== ++received ||
           part.text.includes("\0") ||
@@ -54,6 +72,8 @@ export function scheduler(store: Store, provider: Provider) {
       }
     } catch {
       tokens = undefined;
+    } finally {
+      clearTimeout(deadlineTimer);
     }
     const saved = await flush();
     if (!closed)
@@ -83,6 +103,9 @@ export function scheduler(store: Store, provider: Provider) {
     wake() {
       pending = true;
       void pump();
+    },
+    invalidateStudio(cursor: number) {
+      if (active?.task.startsWith("studio-") && cursor > active.cursor) active.controller.abort();
     },
     stop(task: string, cursor: number) {
       if (active?.task === task && cursor > active.cursor) active.controller.abort();
