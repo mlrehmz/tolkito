@@ -1,0 +1,303 @@
+import { createHash, randomUUID } from "node:crypto";
+import { link, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
+import { parentPort, workerData } from "node:worker_threads";
+import type { Message, Request, Result, Scope } from "../studio/contracts.ts";
+
+const dir = String(workerData.dir);
+const path = join(dir, "room.sqlite");
+let db: DatabaseSync;
+let owner: DatabaseSync;
+let blocked = false;
+let scope: Scope;
+let restoreSource: string | undefined;
+let restoreScope: string | undefined;
+
+function initialize() {
+  if (dir.split("/").some((part) => part.startsWith(".tolkito-staging-")))
+    throw new Error("Incomplete backup");
+  // A separate SQLite rollback-journal database holds the OS exclusive lease.
+  // No PID files or stale lock takeover: SQLite releases it on process loss.
+  owner = new DatabaseSync(join(dir, ".owner.sqlite"));
+  owner.exec("PRAGMA busy_timeout=0; PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE");
+  db = new DatabaseSync(path);
+  const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+  if (version > 1 || version < 0) throw new Error("Incompatible profile schema");
+  // Schema 0 is supported only when genuinely empty. Unknown tables are never repaired.
+  if (version === 0 && db.prepare("SELECT name FROM sqlite_master WHERE type='table'").get()) {
+    db.close();
+    throw new Error("Unsupported profile schema; original content preserved");
+  }
+  db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON");
+  const sqlite = String(db.prepare("SELECT sqlite_version() AS version").get()?.version);
+  const [major = 0, minor = 0, patch = 0] = sqlite.split(".").map(Number);
+  if (
+    major * 1_000_000 + minor * 1_000 + patch < 3_051_003 ||
+    db.prepare("PRAGMA journal_mode").get()?.journal_mode !== "wal" ||
+    db.prepare("PRAGMA synchronous").get()?.synchronous !== 2 ||
+    db.prepare("PRAGMA foreign_keys").get()?.foreign_keys !== 1 ||
+    db.prepare("SELECT sqlite_compileoption_used('ENABLE_FTS5') AS fts").get()?.fts !== 1
+  ) {
+    throw new Error("Unsupported SQLite features");
+  }
+  if (version === 0) {
+    scope = {
+      project: randomUUID(),
+      timeline: randomUUID(),
+      room: randomUUID(),
+      thread: randomUUID(),
+    };
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+      CREATE TABLE projects(id TEXT PRIMARY KEY);
+      CREATE TABLE timelines(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES projects);
+      CREATE TABLE rooms(id TEXT PRIMARY KEY,timeline TEXT NOT NULL REFERENCES timelines);
+      CREATE TABLE threads(id TEXT PRIMARY KEY,room TEXT NOT NULL REFERENCES rooms);
+      CREATE TABLE events(cursor INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,
+        project TEXT NOT NULL REFERENCES projects,timeline TEXT NOT NULL REFERENCES timelines,
+        room TEXT NOT NULL REFERENCES rooms,thread TEXT NOT NULL REFERENCES threads,
+        actor TEXT NOT NULL,recipients TEXT NOT NULL,type TEXT NOT NULL,payload TEXT,
+        command TEXT UNIQUE NOT NULL,links TEXT NOT NULL);
+      CREATE TABLE receipts(command TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,event TEXT NOT NULL REFERENCES events(id),cursor INTEGER NOT NULL);
+      CREATE TABLE deletions(event TEXT PRIMARY KEY);
+      PRAGMA user_version=1;`);
+    db.prepare("INSERT INTO projects VALUES(?)").run(scope.project);
+    db.prepare("INSERT INTO timelines VALUES(?,?)").run(scope.timeline, scope.project);
+    db.prepare("INSERT INTO rooms VALUES(?,?)").run(scope.room, scope.timeline);
+    db.prepare("INSERT INTO threads VALUES(?,?)").run(scope.thread, scope.room);
+    db.prepare("INSERT INTO metadata VALUES('scope',?)").run(JSON.stringify(scope));
+    db.exec("COMMIT");
+  } else {
+    scope = JSON.parse(
+      String(db.prepare("SELECT value FROM metadata WHERE key='scope'").get()?.value),
+    );
+  }
+  const source = db.prepare("SELECT value FROM metadata WHERE key='restoreSource'").get()?.value;
+  if (source !== undefined) {
+    restoreSource = String(source);
+    restoreScope = String(
+      db.prepare("SELECT value FROM metadata WHERE key='restoreScope'").get()?.value,
+    );
+    synchronizeDeletions();
+    db.prepare("INSERT OR REPLACE INTO metadata VALUES('recoveryHold','true')").run();
+  }
+}
+
+function head() {
+  return Number(db.prepare("SELECT coalesce(max(cursor),0) AS cursor FROM events").get()?.cursor);
+}
+function sameScope(candidate: Scope) {
+  return (
+    candidate.project === scope.project &&
+    candidate.timeline === scope.timeline &&
+    candidate.room === scope.room &&
+    candidate.thread === scope.thread
+  );
+}
+function fingerprint(request: Request) {
+  return createHash("sha256").update(JSON.stringify(request)).digest("hex");
+}
+function sourceDeletions(
+  source: string,
+  expectedScope: string,
+  seen = new Set<string>(),
+): string[] {
+  const canonical = resolve(source);
+  if (canonical === dir || seen.has(canonical)) throw new Error("Invalid restore ancestry");
+  seen.add(canonical);
+  const sourceDb = new DatabaseSync(join(canonical, "room.sqlite"), { readOnly: true });
+  let deleted: string[];
+  let ancestor: string | undefined;
+  let ancestorScope: string | undefined;
+  try {
+    sourceDb.exec("PRAGMA foreign_keys=ON; BEGIN");
+    if (
+      sourceDb.prepare("SELECT value FROM metadata WHERE key='scope'").get()?.value !==
+      expectedScope
+    ) {
+      throw new Error("Restore source identity changed");
+    }
+    const parent = sourceDb
+      .prepare("SELECT value FROM metadata WHERE key='restoreSource'")
+      .get()?.value;
+    if (parent !== undefined) {
+      ancestor = String(parent);
+      ancestorScope = String(
+        sourceDb.prepare("SELECT value FROM metadata WHERE key='restoreScope'").get()?.value,
+      );
+    }
+    deleted = sourceDb
+      .prepare("SELECT event FROM deletions")
+      .all()
+      .map((row) => String(row.event));
+    sourceDb.exec("COMMIT");
+  } finally {
+    sourceDb.close();
+  }
+  if (ancestor) deleted.push(...sourceDeletions(ancestor, ancestorScope ?? "", seen));
+  return deleted;
+}
+// Called inside the transaction that makes a deletion visible.
+function redactMessage(event: string) {
+  db.prepare("UPDATE events SET payload=NULL WHERE id=?").run(event);
+  db.prepare("UPDATE receipts SET fingerprint='' WHERE event=?").run(event);
+  db.prepare("INSERT OR IGNORE INTO deletions VALUES(?)").run(event);
+}
+function synchronizeDeletions() {
+  if (!restoreSource) return;
+  const deleted = sourceDeletions(restoreSource, restoreScope ?? "");
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const id of deleted) {
+      redactMessage(id);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+function command(request: Extract<Request, { op: "post" | "delete" }>): Result {
+  const old = db
+    .prepare("SELECT fingerprint,event,cursor FROM receipts WHERE command=?")
+    .get(request.id);
+  if (old) {
+    // A revoked command must not reveal whether a guessed payload matches.
+    if (!old.fingerprint) return { kind: "error", code: "denied" };
+    if (old.fingerprint !== fingerprint(request)) return { kind: "error", code: "conflict" };
+    return { kind: "receipt", event: String(old.event), cursor: Number(old.cursor) };
+  }
+  if (request.expected !== head()) return { kind: "error", code: "conflict" };
+  if (request.op === "delete") {
+    const target = db
+      .prepare("SELECT id FROM events WHERE id=? AND type='message' AND payload IS NOT NULL")
+      .get(request.event);
+    if (!target) return { kind: "error", code: "denied" };
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const event = randomUUID();
+    if (request.op === "delete") {
+      redactMessage(request.event);
+    }
+    const inserted = db
+      .prepare(`INSERT INTO events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links)
+      VALUES(?,?,?,?,?,'creator','[]',?,?,?,?)`)
+      .run(
+        event,
+        scope.project,
+        scope.timeline,
+        scope.room,
+        scope.thread,
+        request.op === "post" ? "message" : "deleted",
+        request.op === "post" ? request.text : null,
+        request.id,
+        request.op === "post" ? "[]" : JSON.stringify([{ type: "deletes", event: request.event }]),
+      );
+    const cursor = Number(inserted.lastInsertRowid);
+    db.prepare("INSERT INTO receipts VALUES(?,?,?,?)").run(
+      request.id,
+      fingerprint(request),
+      event,
+      cursor,
+    );
+    db.exec("COMMIT");
+    return { kind: "receipt", event, cursor };
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+// Prepare a private, closed SQLite image. A hard link publishes only a complete
+// database and refuses to overwrite any file created by a racing profile owner.
+async function createBackup(destination: string): Promise<Result> {
+  const staging = await mkdtemp(join(dirname(destination), ".tolkito-staging-"));
+  const file = join(staging, "room.sqlite");
+  try {
+    await backup(db, file);
+    const image = new DatabaseSync(file);
+    try {
+      image.exec(
+        "PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; BEGIN IMMEDIATE",
+      );
+      const put = image.prepare("INSERT OR REPLACE INTO metadata VALUES(?,?)");
+      put.run("restoreSource", dir);
+      put.run("restoreScope", JSON.stringify(scope));
+      put.run("recoveryHold", "true");
+      image.exec("COMMIT");
+    } finally {
+      image.close();
+    }
+    try {
+      await mkdir(destination, { mode: 0o700 });
+      await link(file, join(destination, "room.sqlite"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST")
+        return { kind: "error", code: "conflict" };
+      throw error;
+    }
+    return { kind: "backup" };
+  } finally {
+    await rm(staging, { force: true, recursive: true });
+  }
+}
+async function execute(request: Request): Promise<Result> {
+  if (blocked && request.op !== "read" && request.op !== "open" && request.op !== "preview")
+    return { kind: "error", code: "unavailable" };
+  try {
+    synchronizeDeletions();
+    if (request.op === "open") return { kind: "room", scope, cursor: head() };
+    if (restoreSource && request.op !== "read") return { kind: "error", code: "denied" };
+    if (request.op === "backup") return await createBackup(resolve(request.destination));
+    if (!sameScope(request.scope)) return { kind: "error", code: "denied" };
+    if (request.op === "post" || request.op === "delete") return command(request);
+    if (request.op === "preview") {
+      if (
+        !db
+          .prepare("SELECT id FROM events WHERE id=? AND type='message' AND payload IS NOT NULL")
+          .get(request.event)
+      ) {
+        return { kind: "error", code: "denied" };
+      }
+      return { kind: "impact", event: request.event, activeCopies: 1, backupRetention: "possible" };
+    }
+    const cursor = head();
+    const rows = db
+      .prepare(`SELECT id,cursor,actor,payload FROM events
+      WHERE type='message' AND payload IS NOT NULL AND cursor<? ORDER BY cursor DESC LIMIT ?`)
+      .all(request.before ?? cursor + 1, request.limit ?? 50)
+      .reverse();
+    const messages: Message[] = rows.map((row) => ({
+      event: String(row.id),
+      cursor: Number(row.cursor),
+      sender: String(row.actor),
+      text: String(row.payload),
+    }));
+    return { kind: "page", cursor, messages };
+  } catch {
+    blocked = true;
+    return { kind: "error", code: "unavailable" };
+  }
+}
+
+try {
+  initialize();
+  parentPort?.postMessage({ ready: true });
+  let queue = Promise.resolve();
+  parentPort?.on("message", (message: { id: number; request: Request; close?: boolean }) => {
+    queue = queue.then(async () => {
+      if (message.close) {
+        db.close();
+        owner.close();
+        parentPort?.close();
+        return;
+      }
+      parentPort?.postMessage({ id: message.id, result: await execute(message.request) });
+    });
+  });
+} catch {
+  parentPort?.postMessage({ error: "Profile schema or storage unavailable" });
+  parentPort?.close();
+}

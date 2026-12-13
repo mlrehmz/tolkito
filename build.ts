@@ -1,0 +1,22 @@
+import { spawnSync } from "node:child_process";
+import { rm } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const projectRoot = dirname(fileURLToPath(import.meta.url));
+const outputDirectory = resolve(projectRoot, "dist");
+
+await rm(outputDirectory, { force: true, recursive: true });
+
+const compiler = spawnSync(
+  process.execPath,
+  ["node_modules/typescript/bin/tsc", "-p", "tsconfig.build.json"],
+  { cwd: projectRoot, stdio: "inherit" },
+);
+
+if (compiler.error) {
+  console.error(`Could not start TypeScript compiler: ${compiler.error.message}`);
+  process.exitCode = 1;
+} else {
+  process.exitCode = compiler.status ?? 1;
+}

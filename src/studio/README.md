@@ -1,0 +1,37 @@
+# src/studio
+
+## Responsibility
+
+Layer 03. Creator command and query contracts.
+
+## Interface
+
+Validate scope, revision, ID and payload. Reject invalid input before persistence.
+
+## Dependencies
+
+Node builtins only.
+
+## State and privacy
+
+Keep opaque identifiers and message text separate. No durable state here.
+
+## Verification
+
+03.1–03.5. Run `npm run test:layer -- 03` and `npm run build`. Run `npm run check` and `npm test`. Reject unauthorized reads and verify restart.
+
+## Change impact
+
+Recheck app, studio, policy, store and tests/03 on contract changes. Verify upgrade and restore on schema changes.
+
+### Wire vocabulary
+
+`parseRequest(unknown)` accepts a closed object shape and produces a canonical request or null. Authority and sender are never request fields. Scope contains project, timeline, room and thread. IDs use 1–128 ASCII letters, digits, underscores or hyphens. Revisions and cursors are safe nonnegative integers.
+
+- `open` returns the initial room scope and durable cursor.
+- `post` requires scope, command id, expected cursor and nonblank text. Preserve whitespace and original spelling. Refuse invalid Unicode, embedded NUL and more than 32 KiB UTF-8.
+- `read` accepts scope, optional exclusive before cursor and optional limit from 1 to 100.
+- `preview` requires scope and event. `delete` additionally requires command id, expected cursor and literal confirm true.
+- `backup` takes an absolute destination through the trusted owner API only.
+
+See [contracts.ts](contracts.ts) for result variants. Run `node --experimental-strip-types --test tests/03/validation.test.ts` for boundary cases.

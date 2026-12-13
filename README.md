@@ -7,9 +7,9 @@ suggestions and trace a line back to the decision behind it.
 
 ## Current scope
 
-This checkout contains offline validation labs. The first tests what survives when a
-writing session stops unexpectedly. There is no installable studio, browser UI
-or live model integration yet.
+The local service saves creator messages in SQLite and serves authenticated
+requests on loopback. The browser designs below still use scripted data.
+The service does not run inference.
 
 Consider a Writer who has just said “The bus stopped.” The creator changes the
 ending and the old request emits another sentence. The first sentence should
@@ -72,3 +72,31 @@ See the [review sheet](labs/ux/README.md) for the tasks.
 
 Run `npm run test:layer -- 02` for the [retrieval study](labs/retrieval/README.md).
 Living Room opens by default. Synthetic relevance labels remain provisional.
+
+## Local room service
+
+Run `npm run build` to compile the [service](src/README.md) into a clean
+`dist/`. Run `npm run test:layer -- 03` to exercise disposable profiles.
+The trusted host opens the profile and optionally starts the HTTP transport.
+Use a dedicated private directory outside the checkout.
+
+```js
+import { openApp } from "./dist/app/index.js";
+import { listen } from "./dist/app/http.js";
+
+const app = await openApp(profileDirectory);
+try {
+  const local = await listen(app);
+  try {
+    const room = await app.execute({ op: "open" });
+    // Pass the room and transport to the trusted host. Never log credentials.
+  } finally {
+    await local.close();
+  }
+} finally {
+  await app.close();
+}
+```
+
+See the [transport](src/app/README.md), [command shapes](src/studio/README.md)
+and [backup and restore restrictions](src/store/README.md).
