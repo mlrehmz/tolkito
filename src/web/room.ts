@@ -353,14 +353,8 @@ async function submit(payload?: Record<string, unknown>) {
     const result = await command(pending);
     if (result.kind === "receipt") {
       head = Math.max(head, result.cursor);
-      if (
-        ["send", "post", "steer"].includes(String(operation)) &&
-        pendingView === chat.current() &&
-        view.input.value.trim() === pending.text
-      ) {
-        view.input.value = "";
-        chat.clear();
-      }
+      if (["send", "post", "steer"].includes(String(operation)))
+        chat.acknowledge(pendingView, pending.text);
       pending = undefined;
       const latest = turns.get(latestTask);
       if (

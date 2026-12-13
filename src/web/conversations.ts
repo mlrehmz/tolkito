@@ -49,9 +49,20 @@ export function conversations(feed: HTMLElement, input: HTMLTextAreaElement) {
       input.focus();
     },
     current: () => view,
-    clear() {
-      setReply("");
-      independent.checked = false;
+    acknowledge(origin: string, text: unknown) {
+      if (origin === view) {
+        if (input.value.trim() !== text) return;
+        input.value = "";
+        setReply("");
+        independent.checked = false;
+        return;
+      }
+      const draft = drafts.get(origin);
+      if (draft && draft.text.trim() === text) {
+        draft.text = "";
+        delete draft.reply;
+        draft.independent = false;
+      }
     },
     reset() {
       drafts.clear();

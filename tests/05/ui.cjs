@@ -74,6 +74,34 @@ const { chromium } = require("playwright-core");
     await page.waitForFunction(() => document.querySelectorAll("details").length === 2);
     assert.equal(calls.length, 2);
     assert.match(calls[1], /A concrete opening/);
+    await page.waitForFunction(
+      () => document.querySelectorAll(".turn-state")[1]?.textContent === "Saved",
+    );
+    let release;
+    const hold = new Promise((resolve) => {
+      release = resolve;
+    });
+    let requested;
+    const intercepted = new Promise((resolve) => {
+      requested = resolve;
+    });
+    await page.route("**/api", async (route) => {
+      if (route.request().postDataJSON().op === "send") {
+        const response = await route.fetch();
+        requested();
+        await hold;
+        await route.fulfill({ response });
+      } else await route.fallback();
+    });
+    await input.fill("Already sent");
+    await page.locator("#send").click();
+    await intercepted;
+    await picker.selectOption("Writer");
+    release();
+    await page.waitForFunction(() => !document.querySelector("#send").disabled);
+    assert.equal(await input.inputValue(), "Unsent draft");
+    await picker.selectOption("Critic");
+    assert.equal(await input.inputValue(), "", "Sent draft must be cleared in its original view");
     const p95 = [...timings].sort((a, b) => a - b)[18];
     console.log(JSON.stringify({ p95, timings }));
     assert(p95 < 150);
