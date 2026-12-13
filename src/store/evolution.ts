@@ -107,6 +107,8 @@ export function change(db: DatabaseSync, scope: Scope, action: Action, event: st
     if (action.kind === "dispose") {
       study.status = "disposed";
       study.pairs = [];
+      delete study.review;
+      delete study.claimed;
       study.reason = "Creator disposed of evidence";
     } else {
       const current = overview(db, scope).stable.find((p) => p.role === study.proposal.role);

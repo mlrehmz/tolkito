@@ -104,6 +104,7 @@ export function evaluate(db: DatabaseSync, scope: Scope, action: EvaluationActio
         blocked(db, study.baseline) ||
         action.base !== study.baseline.version ||
         action.candidate !== study.variant.version ||
+        study.variant.version !== nextVersion(db, current) ||
         JSON.stringify(current) !== JSON.stringify(study.baseline) ||
         data.releases.some((r) => r.study === study.id)
       )
@@ -210,6 +211,7 @@ export function inspectEvaluation(db: DatabaseSync, scope: Scope, id: string): R
     current: current.version,
     eligible:
       available(result) &&
+      study.variant.version === nextVersion(db, current) &&
       JSON.stringify(current) === JSON.stringify(study.baseline) &&
       !blocked(db, study.variant) &&
       !blocked(db, study.baseline),

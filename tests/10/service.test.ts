@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { openApp } from "../../src/app/index.ts";
@@ -139,7 +140,7 @@ test("10.1 blind cases expose only assigned text and reveal after all votes", as
   assert.equal(review.cases.length, 2);
   assert.doesNotMatch(JSON.stringify(review), /hypothesis|variant|baseline|Writer|scene-first/);
   for (const sample of review.cases) {
-    const v = sample.a === "Proposal 3" || sample.a === "Proposal 5" ? "A" : "B";
+    const v = Number(sample.a.split(" ").at(-1)) > Number(sample.b.split(" ").at(-1)) ? "A" : "B";
     await action(r, {
       kind: "judge",
       id,
@@ -157,7 +158,7 @@ async function judge(r: Room, id: string, hardFailure = false) {
   const review = await readReview(r, id);
   assert(review.kind === "blind");
   for (const sample of review.cases) {
-    const v = sample.a === "Proposal 3" || sample.a === "Proposal 5" ? "A" : "B";
+    const v = Number(sample.a.split(" ").at(-1)) > Number(sample.b.split(" ").at(-1)) ? "A" : "B";
     await action(r, {
       kind: "judge",
       id,
@@ -529,4 +530,125 @@ test("10.5 restoring a safe pin after quarantine permits a fresh unique release 
   });
   assert.equal((await inspect(r)).studies.find((s) => s.id === fresh.event)?.variant.version, 3);
   await r.issue({ op: "evolve", action: { kind: "authorize", id: fresh.event, identity: false } });
+});
+
+test("10.3 old sealed candidates cannot reuse a release number after baseline recovery", async (t) => {
+  const r = await room(t, scripted([]));
+  const first = await sealed(r);
+  const source = (await inspect(r)).observations[0]?.source;
+  assert.ok(source);
+  async function variant(base: number, after: string) {
+    const { event: id } = await r.issue({
+      op: "evolve",
+      action: {
+        ...f4.proposal,
+        base,
+        after,
+        before: "",
+        author: source,
+        evidence: [source],
+        plan: { ...f4.proposal.plan, model: "scripted" },
+      },
+    });
+    await r.issue({ op: "evolve", action: { kind: "authorize", id, identity: false } });
+    await r.issue({ op: "evolve", action: { kind: "run", id } });
+    for (
+      let i = 0;
+      i < 100 && (await inspect(r)).studies.find((s) => s.id === id)?.status === "running";
+      i++
+    )
+      await delay(10);
+    await judge(r, id);
+    return id;
+  }
+  const old = await variant(1, "Describe an empty street.");
+  await judge(r, first);
+  await action(r, { kind: "promote", id: first, base: 1, candidate: 2, reason: "Release 2" });
+  const current = await variant(2, "Ask about the street.");
+  await action(r, { kind: "promote", id: current, base: 2, candidate: 3, reason: "Release 3" });
+  await action(r, {
+    kind: "quarantine",
+    role: "Writer",
+    version: 3,
+    reason: "Confirmed violation",
+  });
+  await action(r, {
+    kind: "restore",
+    role: "Writer",
+    version: 1,
+    expected: 1,
+    reason: "Select earlier safe baseline",
+  });
+  assert.equal(
+    (
+      await attemptEvaluation(r, {
+        kind: "promote",
+        id: old,
+        base: 1,
+        candidate: 2,
+        reason: "Previously evaluated",
+      })
+    ).kind,
+    "error",
+  );
+  const evidence = await readReview(r, old);
+  assert(evidence.kind === "revealed");
+  assert.equal(evidence.eligible, false);
+});
+test("10.3 version changes retire transitive dependencies across roles", async (t) => {
+  const r = await room(t, scripted([]));
+  const id = await sealed(r);
+  await judge(r, id);
+  await action(r, { kind: "promote", id, base: 1, candidate: 2, reason: "Release" });
+  await r.issue({ op: "pauseRoom" });
+  const writer = await r.issue({ op: "send", text: "Write", recipients: ["Writer"] });
+  const critic = await r.issue({
+    op: "send",
+    text: "Assess",
+    recipients: ["Critic"],
+    dependsOn: writer.event,
+  });
+  const editor = await r.issue({
+    op: "send",
+    text: "Edit",
+    recipients: ["Editor"],
+    dependsOn: critic.event,
+  });
+  await action(r, {
+    kind: "activate",
+    role: "Writer",
+    version: 2,
+    expected: 1,
+    reason: "Move to reviewed version",
+  });
+  const stale = (await r.feed()).filter((e) => e.type === "stale").map((e) => e.task);
+  assert.deepEqual(stale, [writer.event, critic.event, editor.event]);
+});
+
+test("10.1 disposing an unfinished blind review erases private judgments", async (t) => {
+  const r = await room(t, scripted([]));
+  const id = await sealed(r);
+  await action(r, { kind: "start", id });
+  const review = await readReview(r, id);
+  assert(review.kind === "blind");
+  const sample = review.cases[0];
+  assert.ok(sample);
+  await action(r, {
+    kind: "judge",
+    id,
+    caseId: sample.id,
+    choice: "A",
+    dimensions: ["A", "A", "A", "A"],
+    note: "PRIVATE_DISPOSED_JUDGMENT",
+    hardFailure: false,
+  });
+  await r.issue({ op: "evolve", action: { kind: "dispose", id } });
+  assert.equal((await readReview(r, id)).kind, "error");
+  const db = new DatabaseSync(join(r.dir, "room.sqlite"), { readOnly: true });
+  try {
+    const state = db.prepare("SELECT value FROM metadata WHERE key='experiments'").get();
+    assert.doesNotMatch(String(state?.value), /PRIVATE_DISPOSED_JUDGMENT/);
+  } finally {
+    db.close();
+  }
 });

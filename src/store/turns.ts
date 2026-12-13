@@ -169,13 +169,25 @@ export function turns(db: DatabaseSync, scope: Scope) {
         action.kind === "quarantine" ||
         action.kind === "dispute"
       ) {
+        const withdrawal = action.kind === "quarantine" || action.kind === "dispute";
+        const affected = new Set(
+          tasks
+            .filter(
+              (task) =>
+                task.identity?.role === action.role &&
+                (!withdrawal || task.identity.version === action.version),
+            )
+            .map((task) => task.id),
+        );
+        const replan = tasks.some((task) => task.stage && affected.has(task.id));
+        for (const task of tasks) if (replan && task.stage) affected.add(task.id);
+        for (let size = -1; size !== affected.size; ) {
+          size = affected.size;
+          for (const task of tasks)
+            if (task.dependency && affected.has(task.dependency)) affected.add(task.id);
+        }
         for (const task of tasks) {
-          if (task.identity?.role !== action.role) continue;
-          if (
-            (action.kind === "quarantine" || action.kind === "dispute") &&
-            task.identity.version !== action.version
-          )
-            continue;
+          if (!affected.has(task.id)) continue;
           if (["running", "stopping", "uncertain"].includes(task.state)) {
             task.afterStop = "stale";
             if (task.state === "running") {
@@ -188,7 +200,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
           }
         }
         save(tasks);
-        if (tasks.some((t) => t.stage && t.identity?.role === action.role)) {
+        if (replan) {
           resetPlan(db);
           const plan = studio.load();
           if (plan) append("direction", { direction: plan.view });
