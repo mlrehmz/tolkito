@@ -1,0 +1,26 @@
+# Private engineering material and original discovery handoff
+/Vault/
+/spec/
+/spec.zip
+/ARCHITECTURE.md
+/AGENT_EVOLUTION.md
+AGENTS.md
+.codex/
+.agents/
+.env
+.env.*
+*.key
+*.pem
+*.log
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3*
+/profiles/
+/coverage/
+/test-results/
+node_modules/
+dist/
+*.tsbuildinfo
+*.tgz
