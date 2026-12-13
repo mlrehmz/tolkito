@@ -11,5 +11,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["*.ts", "labs/durability/*.ts", "labs/retrieval/*.ts", "labs/providers/*.ts", "tests/**/*.ts"]
+  "include": ["*.ts", "labs/durability/*.ts", "labs/retrieval/*.ts", "labs/providers/*.ts", "src/**/*.ts", "tests/**/*.ts"]
 }

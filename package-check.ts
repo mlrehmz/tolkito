@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
-/** No deliverable application exists yet. Keep all lab and local state out of packages. */
+/** Keep local builds, lab files and private state out of the package. */
 const packages: { files: { path: string }[] }[] = JSON.parse(
   execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { encoding: "utf8" }),
 );

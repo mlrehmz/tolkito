@@ -1,0 +1,29 @@
+# src/store
+
+## Responsibility and interface
+
+Layer 03 owns a single private local profile. `openStore(directory)` returns `execute(request)` and `close()`. The app validates the shared studio requests before entry. A dedicated worker owns all synchronous SQLite calls, including the ownership lease, queries and online backup. No production code imports a lab engine.
+
+Wire operations are `open`, `post`, `read`, `preview`, `delete` and `backup`. `open` returns the one project, initial timeline, room, thread and current commit cursor. `post` atomically records a creator message, ordered event and command receipt. `read` returns ascending visible messages with the snapshot cursor, optionally before an exclusive message cursor. Pages are bounded by the studio validator. `preview` reports the current accessible message copy. `delete` requires confirmation and the expected room revision. `backup` requires a new absolute destination; an existing destination is a conflict.
+
+## Ownership and durability
+
+The profile must be a private directory owned by the current operating-system user; the store refuses symlinks and unsafe directory permissions. A separate SQLite file holds an exclusive transaction for the worker lifetime. A second live owner fails without displacing the first. OS lock release permits reopen after process loss without PID-based takeover races.
+
+The writer requires WAL, FULL synchronization, foreign keys, FTS5 and SQLite >= 3.51.3. Startup checks the actual build and modes. Schema 1 stores project/timeline/room/thread parents, events, receipts, typed causal links and content-free deletion markers. Unsupported schema versions and nonempty unversioned databases are refused without repair. No upgrade migration currently exists; a future migration must back up before changing existing schema and retain this persistence suite.
+
+A command receipt and its event commit together. Identical authorized requests return the original receipt even after the head changes. Changed request content conflicts. Scope components must all match before receipt or state disclosure. A deleted message's old post receipt is denied. Deletion command receipts remain replayable. The worker serializes operations and the owner caps pending requests at 128. Closing uses a separate control message and drains accepted work. Backup destination failures leave live edits available. After a live persistence failure new mutations stop; committed history remains readable if storage still permits it. No payloads or profile paths are logged.
+
+## Backup, restore and deletion
+
+A successful online backup is itself a separately openable profile directory. A private staging directory and a no-overwrite hard link publish a complete image. The destination filesystem must support hard links. The image records its exact source scope and source path inside committed metadata, with a recovery hold for future execution. The caller verifies restoration through the same application reads. The live profile is never replaced or erased.
+
+Restore requires the original source profile and any restore ancestors to remain readable at their recorded paths. Before each restored read or action, the worker reads source deletion markers in a read-only transaction, verifies source identity and redacts corresponding local payloads. Missing or replaced sources fail closed. This deliberately favors deletion enforcement over standalone portable restores. Restored profiles allow only open and read. Make edits and new backups through the original owner. Do not move or discard the source before planning a separate recovery policy.
+
+Preview counts the active message and warns about possible backup retention. Deletion removes message fingerprints and active message payloads and retains content-free causal markers. It also invalidates future reads in already open restored profiles. Prior returned objects cannot be recalled from a caller. SQLite pages, WAL files and backup bytes may retain historical content; this is logical content deletion, not secure disk erasure. There are no hosted providers or derived indexes in this layer.
+
+## Verification and change impact
+
+`npm run test:layer -- 03` covers restart, concurrent idempotency, stale and foreign scope rejection, stable paging, exclusive ownership, a real process kill before COMMIT, injected SQLITE_FULL, backup restoration, live deletion propagation and refusal of incompatible schemas or missing/replaced restore sources. Fault injection lives only in disposable subprocess test preloads, never in application options or HTTP requests. The tests assert outcomes through `openApp`; direct fixture SQL only constructs incompatible schemas.
+
+Run `npm run check`, `npm test` and `npm run build`. Scope, sequence, receipt or deletion changes require app/studio/policy/transport replay regression checks. Schema changes require restart, incompatible-upgrade and separate-restore checks. Execution must honor the stored recovery hold when introduced. No inference, dispatch queue or frontend belongs here.

@@ -1,0 +1,45 @@
+# src/app
+
+## Responsibility
+
+Layer 03. Compose studio, store and policy behind a loopback server.
+
+## Interface
+
+Open profile, submit, snapshot and page by cursor. Return generic denied or conflict errors.
+
+## Dependencies
+
+Node HTTP, worker store, policy and studio.
+
+## State and privacy
+
+Headless bearer or owner bootstrap into HttpOnly browser session. Never log content or secrets.
+
+## Verification
+
+03.1–03.5. Run `npm run test:layer -- 03` and `npm run build`. Run `npm run check` and `npm test`. Reject unauthorized reads and verify restart.
+
+## Change impact
+
+Recheck app, studio, policy, store and tests/03 on contract changes. Verify upgrade and restore on schema changes.
+
+`openApp(privateDirectory, observe?)` returns the trusted local owner handle.
+Call `execute(request)` and await the result. Close the HTTP listener before
+`app.close()`. The optional synchronous observer receives only a recognized
+operation name or unknown and a result category. A diagnostic sink failure
+cannot undo a commit. Requests, credentials, profile locations, identifiers
+and user text are excluded.
+
+Use [studio contracts](../studio/README.md) for command fields. Reuse the
+original ID and identical request after an interrupted response. Refresh the
+room after a stale revision conflict. Clear cached views on denial or deletion.
+
+`listen(app)` from http.ts returns origin, token, bootstrap and close. It binds
+127.0.0.1 on an ephemeral port. Exchange the privately delivered one-use bootstrap
+via same-origin POST /bootstrap with JSON `{ "bootstrap": "…" }`. Keep the returned
+csrf value in memory and send X-CSRF-Token with the HttpOnly session cookie.
+Headless callers instead present the independent bearer token without Origin.
+POST /api accepts application/json up to 256 KiB. Backup is in-process only.
+A successful request returns 200. Invalid input, denial, revision conflict and
+unavailability return 400, 403, 409 and 503 respectively. No UI is served yet.
