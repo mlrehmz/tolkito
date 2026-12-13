@@ -46,3 +46,7 @@ Layer 04 integration with [execution](../execution/README.md) and [web](../web/R
 - `pause`, `cancel`, `stop`, `resume` and `confirm` take a task and command fields. `steer` adds replacement text for a subsequent attempt. Interruption can cross unseen batches of that same task. Other mismatches conflict. Confirm only after considering potential duplicate execution. No blanket recovery command exists.
 - `read` and deletion cover manual notes. Use the scoped feed for turn inputs, attempts, partial output and terminal events. Generated history has no removal command in this milestone.
 - `pauseRoom` and `resumeRoom` use command fields alone. These gate the whole dispatch queue. An active request needs its own stop. Selective task pause blocks that task and dependent work while leaving other work eligible.
+
+Layer 05 · [Agent invitations](../agents/README.md) select scoped sessions and pinned behavior. Addressing never grants access. Recheck attributed history and inspector evidence with [05](../../tests/05/README.md).
+
+A send accepts one to five role names in recipients, a replyTo batch or completion ID and an independent flag. The first invitation event owns the creator message. Other tasks link to it. The receipt covers the entire transaction and returns the last cursor. For an ordinary reply the service quotes only committed batches of the referenced attempt up to that event, limited to 128 batches and 32,000 bytes including direction. Independent replies retain attribution but send only the new direction.

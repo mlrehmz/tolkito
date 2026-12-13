@@ -81,3 +81,5 @@ bootstrap, origin, cookies and CSRF at Layer 04. Verify upgrade and restore on
 schema changes. The policy grants identity, never arbitrary filesystem access.
 
 Layer 04 integration with [execution](../execution/README.md) and [web](../web/README.md) requires scoped feed authorization, bounded replay and interruption checks in [04](../../tests/04/README.md).
+
+Layer 05 · [Agent invitations](../agents/README.md) select scoped sessions and pinned behavior. Addressing never grants access. Recheck attributed history and inspector evidence with [05](../../tests/05/README.md).

@@ -37,3 +37,5 @@ The build emits only application modules. No dependency on the comparison labs o
 [inference](inference/README.md) · Translate bounded Writer input to local llama.cpp chat. Keep scheduling outside.
 
 [web](web/README.md) · Render the Living Room and adjustable reading panels. Keep execution decisions in the service.
+
+[agents](agents/README.md) · Resolve five stable identities, project and timeline sessions, immutable behavior and exact skill revisions.

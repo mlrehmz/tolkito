@@ -1,0 +1,45 @@
+import type { FeedEvent } from "../studio/contracts.js";
+export function inspector() {
+  const attempts = new Map<string, { body: HTMLElement; start: FeedEvent }>();
+  const sources = new Map<string, string>();
+  function observe(event: FeedEvent, row?: HTMLElement) {
+    if (event.text !== undefined && event.type !== "message") sources.set(event.event, event.text);
+    if (!event.attempt || !row) return;
+    if (event.generation) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Inspect generation";
+      const body = document.createElement("pre");
+      details.append(summary, body);
+      row.querySelector(".message")?.append(details);
+      attempts.set(event.attempt, { body, start: event });
+    }
+    const item = attempts.get(event.attempt);
+    if (!item || event.type === "batch" || event.type === "resumed") return;
+    const { start, body } = item;
+    const g = start.generation;
+    if (!g) return;
+    const unavailable = "Unavailable";
+    body.textContent = [
+      `Trigger · ${g.trigger ?? unavailable}`,
+      g.rationale ?? "Rationale unavailable",
+      `Model · ${g.model} · ${g.maxTokens} max tokens · sampling defaults unavailable`,
+      `Identity · ${g.pin?.id ?? g.owner} · behavior v${g.behavior} · skills v${g.skills}`,
+      `Attempt · ${start.attempt}`,
+      `Started · ${start.at ? new Date(start.at).toISOString() : unavailable}`,
+      `Elapsed · ${event !== start && event.at && start.at ? `${event.at - start.at} ms` : unavailable}`,
+      `Total tokens · ${event.tokens ?? unavailable}`,
+      "System instruction",
+      g.brief,
+      g.independent ? "Independent proposal · prior outputs excluded" : "Permitted sources",
+      ...(g.sources ?? [g.input]).map((id) => `${id}\n${sources.get(id) ?? unavailable}`),
+    ].join("\n");
+  }
+  return {
+    observe,
+    reset() {
+      sources.clear();
+      attempts.clear();
+    },
+  };
+}
