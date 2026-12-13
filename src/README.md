@@ -2,7 +2,7 @@
 
 ## Responsibility
 
-Layer 03. Local single-owner room service.
+Layers 03–04. Local single-owner room service and streaming browser workspace.
 
 ## Interface
 
@@ -14,7 +14,7 @@ Node builtins and local modules only.
 
 ## State and privacy
 
-One private profile, no model or web UI.
+One private profile. Local inference is optional. Only the owner configures an endpoint.
 
 ## Verification
 
@@ -31,3 +31,9 @@ Recheck app, studio, policy, store and tests/03 on contract changes. Verify upgr
 [studio](studio/README.md) validates commands and read requests.
 [store](store/README.md) owns the profile and serializes work in one SQLite worker.
 The build emits only application modules. No dependency on the comparison labs or study fixtures is allowed.
+
+[execution](execution/README.md) · Schedule one Writer session and one inference slot. Creative planning belongs elsewhere.
+
+[inference](inference/README.md) · Translate bounded Writer input to local llama.cpp chat. Keep scheduling outside.
+
+[web](web/README.md) · Render the Living Room and adjustable reading panels. Keep execution decisions in the service.

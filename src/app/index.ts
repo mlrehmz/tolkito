@@ -1,9 +1,11 @@
+import { scheduler } from "../execution/index.ts";
+import type { Provider } from "../inference/index.ts";
 import { openStore } from "../store/index.ts";
 import type { Request, Result } from "../studio/contracts.ts";
 import { parseRequest } from "../studio/validation.ts";
 
 export type Diagnostic = {
-  operation: Request["op"] | "unknown";
+  operation: Request["op"] | "capabilities" | "unknown";
   outcome: Exclude<Result["kind"], "error"> | Extract<Result, { kind: "error" }>["code"];
 };
 /** Trusted local owner entry point. HTTP callers must pass through listen(). */
@@ -11,14 +13,37 @@ export interface App {
   execute(request: unknown): Promise<Result>;
   close(): Promise<void>;
 }
-export async function openApp(dir: string, observe?: (entry: Diagnostic) => void): Promise<App> {
+export async function openApp(
+  dir: string,
+  observe?: (entry: Diagnostic) => void,
+  provider?: Provider,
+): Promise<App> {
   const store = await openStore(dir);
+  const runner = provider && !store.readOnly ? scheduler(store, provider) : undefined;
   return {
     async execute(input) {
       const request = parseRequest(input);
-      const result: Result = request
-        ? await store.execute(request)
-        : { kind: "error", code: "invalid" };
+      const result: Result =
+        request?.op === "capabilities"
+          ? {
+              kind: "capabilities",
+              writer: !!runner,
+              ...(store.readOnly ? { readOnly: true as const } : {}),
+            }
+          : request
+            ? await store.execute(request)
+            : { kind: "error", code: "invalid" };
+      if (request && result.kind === "receipt") {
+        if (
+          request.op === "resumeRoom" ||
+          request.op === "send" ||
+          request.op === "resume" ||
+          request.op === "confirm"
+        )
+          runner?.wake();
+        if ("task" in request && request.op !== "resume" && request.op !== "confirm")
+          runner?.stop(request.task, result.cursor);
+      }
       try {
         observe?.({
           operation: request?.op ?? "unknown",
@@ -29,6 +54,9 @@ export async function openApp(dir: string, observe?: (entry: Diagnostic) => void
       }
       return result;
     },
-    close: () => store.close(),
+    close: () => {
+      runner?.close();
+      return store.close();
+    },
   };
 }

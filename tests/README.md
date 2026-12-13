@@ -25,3 +25,5 @@ Run `npm run test:layer -- 01` for process loss and storage faults, then `npm ru
 Keep [lab](../labs/README.md) seams and fixture expectations synchronized with case selection.
 See [Layer 02](02/README.md) for retrieval and workspace review.
 See [03](03/README.md) for local service coverage.
+
+[04](04/README.md) · Exercise streaming, interruption and recovery through the real application. No live inference.

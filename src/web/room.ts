@@ -1,0 +1,492 @@
+import type { FeedEvent, Result, Scope } from "../studio/contracts.js";
+import { bindLayout } from "./layout.js";
+import { follow } from "./stream.js";
+
+/** Native DOM view. All text, including model output, is inert. */
+function element<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing room element: ${id}`);
+  return node as T;
+}
+const view = {
+  access: element("access"),
+  workspace: element("workspace"),
+  connect: element<HTMLFormElement>("connectForm"),
+  code: element<HTMLInputElement>("bootstrap"),
+  accessNotice: element("accessNotice"),
+  feed: element("feed"),
+  notice: element("notice"),
+  latest: element<HTMLButtonElement>("latest"),
+  composer: element<HTMLFormElement>("composer"),
+  input: element<HTMLTextAreaElement>("direction"),
+  mode: element<HTMLSelectElement>("mode"),
+  send: element<HTMLButtonElement>("send"),
+  stop: element<HTMLButtonElement>("stop"),
+  queue: element<HTMLButtonElement>("queue"),
+  reconnect: element<HTMLButtonElement>("reconnect"),
+  output: element("output"),
+  outputState: element("outputState"),
+  writerState: element("writerState"),
+};
+type Turn = {
+  row: HTMLElement;
+  text: HTMLElement;
+  state: HTMLElement;
+  controls: HTMLElement;
+  phase: string;
+  attempt?: string;
+  value: string;
+};
+const turns = new Map<string, Turn>();
+const messages = new Map<string, HTMLElement>();
+let csrf = "",
+  scope: Scope | undefined,
+  cursor = 0,
+  head = 0;
+let connected = false,
+  saving = false,
+  latestTask = "",
+  activeTask = "";
+let pending: Record<string, unknown> | undefined;
+let subscription: AbortController | undefined;
+let retry: ReturnType<typeof setTimeout> | undefined;
+let syncing = false;
+let writerAvailable = false;
+const phases: Record<string, string> = {
+  queued: "Queued",
+  running: "Generating · committed text",
+  completed: "Saved",
+  stopping: "Stopping · awaiting provider termination",
+  interrupted: "Interrupted",
+  uncertain: "Uncertain · provider termination unconfirmed",
+  held: "On hold · choose Resume to continue",
+  cancelled: "Cancelled",
+  stale: "Outdated · direction changed",
+  paused: "Paused",
+  resumed: "Queued",
+};
+function announce(message: string) {
+  if (view.notice.textContent !== message) view.notice.textContent = message;
+}
+let readOnly = false;
+let queuePaused = false;
+view.queue.onclick = () => void submit({ op: queuePaused ? "resumeRoom" : "pauseRoom" });
+function controls() {
+  view.queue.hidden = !writerAvailable;
+  view.queue.disabled = !connected || saving || !!pending;
+  view.queue.textContent = queuePaused ? "Resume queue" : "Pause queue";
+  const tasks = [...turns.entries()].reverse();
+  activeTask =
+    (tasks.find(([, task]) => ["running", "stopping"].includes(task.phase)) ??
+      tasks.find(([, task]) => ["queued", "resumed"].includes(task.phase)))?.[0] ?? "";
+  view.composer.hidden = readOnly;
+  view.stop.hidden = readOnly;
+  view.send.disabled = readOnly || !connected || saving || !!pending;
+  view.stop.disabled = !connected || !activeTask || saving || !!pending;
+  view.reconnect.hidden = connected;
+  view.writerState.textContent = connected
+    ? writerAvailable
+      ? activeTask
+        ? "Working"
+        : "Ready"
+      : "No provider selected"
+    : "Offline";
+  if (readOnly) view.writerState.textContent = "Read-only image";
+  else if (queuePaused) view.writerState.textContent = "Queue paused";
+}
+function offline(message = "Offline · saved text retained; running work may continue") {
+  connected = false;
+  announce(message);
+  controls();
+}
+function following() {
+  return view.feed.scrollHeight - view.feed.scrollTop - view.feed.clientHeight < 40;
+}
+function bottom() {
+  view.feed.scrollTop = view.feed.scrollHeight;
+  view.latest.hidden = true;
+}
+function update(change: () => void) {
+  const pinned = following(),
+    top = view.feed.scrollTop;
+  change();
+  if (pinned) bottom();
+  else {
+    view.feed.scrollTop = top;
+    view.latest.hidden = false;
+  }
+}
+function row(name: string, text: string, id: string) {
+  const article = document.createElement("article");
+  article.dataset.event = id;
+  const badge = document.createElement("span");
+  badge.className = "avatar";
+  badge.textContent = name[0] ?? "";
+  badge.setAttribute("aria-hidden", "true");
+  const content = document.createElement("div");
+  content.className = "message";
+  const author = document.createElement("b");
+  author.textContent = name;
+  const line = document.createElement("p");
+  line.className = "speech";
+  line.dir = "auto";
+  line.textContent = text;
+  content.append(author, line);
+  article.append(badge, content);
+  view.feed.append(article);
+  return { article, content, line };
+}
+function turn(task: string): Turn {
+  const existing = turns.get(task);
+  if (existing) return existing;
+  const item = row("Writer", "", task);
+  item.article.dataset.task = task;
+  const state = document.createElement("small"),
+    buttons = document.createElement("div");
+  state.className = "turn-state";
+  buttons.className = "task-controls";
+  item.content.append(state, buttons);
+  const created = {
+    row: item.article,
+    text: item.line,
+    state,
+    controls: buttons,
+    phase: "queued",
+    value: "",
+  };
+  turns.set(task, created);
+  return created;
+}
+function taskControls(task: string, item: Turn) {
+  item.controls.replaceChildren();
+  if (readOnly) return;
+  const add = (label: string, op: string) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.onclick = () => {
+      if (op === "steer") {
+        const text = view.input.value.trim();
+        if (!text) {
+          announce("Type a replacement direction first");
+          view.input.focus();
+          return;
+        }
+        void submit({ op, task, text });
+        return;
+      }
+      if (
+        op === "confirm" &&
+        !window.confirm(
+          "Verify the previous provider has stopped. An outstanding stop, pause or cancellation will be kept. Otherwise another attempt starts and may duplicate work or charges. Continue?",
+        )
+      )
+        return;
+      void submit({ op, task });
+    };
+    item.controls.append(button);
+  };
+  if (["queued", "running", "resumed"].includes(item.phase)) {
+    add("Pause", "pause");
+    add("Redirect", "steer");
+    add("Cancel", "cancel");
+  }
+  if (["held", "paused", "interrupted"].includes(item.phase)) {
+    add("Resume", "resume");
+    add("Cancel", "cancel");
+  }
+  if (item.phase === "uncertain") {
+    add("Resolve uncertainty…", "confirm");
+  }
+}
+/** Cursor advances only after an event is applied, never from a command receipt. */
+function apply(event: FeedEvent) {
+  if (!Number.isSafeInteger(event.cursor) || event.cursor <= cursor) return;
+  if (event.type === "roomPaused" || event.type === "roomResumed") {
+    queuePaused = event.type === "roomPaused";
+    announce(queuePaused ? "Queue paused · current work may continue" : "Queue resumed");
+  }
+  update(() => {
+    if (
+      event.type === "message" ||
+      event.type === "queued" ||
+      (event.text && ["stopping", "interrupted"].includes(event.type))
+    ) {
+      if (!messages.has(event.event)) {
+        const item = row("You", event.text ?? "", event.event);
+        item.article.classList.add("creator");
+        messages.set(event.event, item.article);
+      }
+    }
+    if (event.type === "deleted") {
+      const target = event.task ?? event.event;
+      messages.get(target)?.remove();
+      messages.delete(target);
+      turns.get(target)?.row.remove();
+      turns.delete(target);
+      if (latestTask === target) {
+        latestTask = "";
+        view.output.textContent = "Turn removed.";
+        view.outputState.textContent = "Deleted";
+      }
+    } else if (event.task && event.type !== "message") {
+      const item = turn(event.task);
+      if (event.type === "running" && event.attempt) {
+        if (item.attempt && item.attempt !== event.attempt && item.value) {
+          const label = document.createElement("small");
+          label.textContent = "Previous attempt · retained partial text";
+          item.text.before(label);
+          const next = document.createElement("p");
+          next.className = "speech";
+          next.dir = "auto";
+          item.state.before(next);
+          item.text = next;
+          item.value = "";
+        }
+        item.attempt = event.attempt;
+      }
+      if (event.type === "batch") {
+        item.value += event.text ?? "";
+        item.text.textContent = item.value;
+      } else if (phases[event.type]) {
+        item.phase = event.type;
+        const retained = item.value && ["interrupted", "cancelled"].includes(event.type);
+        item.state.textContent =
+          (phases[event.type] ?? event.type) + (retained ? " · partial text retained" : "");
+        taskControls(event.task, item);
+        if (["queued", "running", "stopping", "resumed"].includes(event.type))
+          activeTask = event.task;
+        else if (activeTask === event.task) activeTask = "";
+        if (!syncing && !readOnly)
+          announce(
+            event.task !== latestTask && latestTask
+              ? `Other turn · ${item.state.textContent}`
+              : item.state.textContent,
+          );
+      }
+      if (
+        event.type === "running" ||
+        !latestTask ||
+        (event.type === "queued" &&
+          !["running", "stopping"].includes(turns.get(latestTask)?.phase ?? ""))
+      )
+        latestTask = event.task;
+      if (latestTask === event.task) {
+        view.output.textContent = item.value || "Waiting for committed text…";
+        view.outputState.textContent = item.state.textContent;
+      }
+    }
+  });
+  cursor = event.cursor;
+  head = Math.max(head, cursor);
+  controls();
+}
+async function json(path: string, data?: unknown): Promise<Response> {
+  return fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-csrf-token": csrf },
+    body: JSON.stringify(data ?? {}),
+  });
+}
+async function command(data: unknown): Promise<Result> {
+  const response = await json("/api", data);
+  const result = (await response.json()) as Result;
+  if (response.status === 403) throw new Error("denied");
+  return result;
+}
+async function submit(payload?: Record<string, unknown>) {
+  if (!scope || saving || !connected) return;
+  if (!pending && payload) pending = { ...payload, scope, id: crypto.randomUUID(), expected: head };
+  if (!pending) return;
+  saving = true;
+  const operation = pending.op;
+  announce(
+    operation === "stop"
+      ? "Stop requested · saving request; provider may still be running"
+      : "Saving…",
+  );
+  controls();
+  try {
+    const result = await command(pending);
+    if (result.kind === "receipt") {
+      head = Math.max(head, result.cursor);
+      if (
+        ["send", "post", "steer"].includes(String(operation)) &&
+        view.input.value.trim() === pending.text
+      )
+        view.input.value = "";
+      pending = undefined;
+      const latest = turns.get(latestTask);
+      if (
+        latest &&
+        ["uncertain", "interrupted", "completed", "paused", "held", "cancelled"].includes(
+          latest.phase,
+        )
+      )
+        announce(phases[latest.phase] ?? "Saved");
+      else if (operation === "stop") announce("Stopping · awaiting provider termination");
+      else announce("Saved · following committed updates");
+    } else {
+      pending = undefined;
+      announce(
+        result.kind === "error" && result.code === "conflict"
+          ? "Room changed · review your direction and send again"
+          : "Action unavailable · your direction is retained",
+      );
+    }
+  } catch (error) {
+    offline(
+      error instanceof Error && error.message === "denied"
+        ? "Session unavailable · reopen the local service"
+        : "Offline · save outcome unknown; reconnect retries the same action",
+    );
+  } finally {
+    saving = false;
+    controls();
+  }
+}
+function scheduleReconnect() {
+  if (retry) clearTimeout(retry);
+  retry = setTimeout(() => {
+    void connect(false);
+  }, 1500);
+}
+function revokeProjection() {
+  resetProjection();
+  pending = undefined;
+  csrf = "";
+  view.input.value = "";
+  view.workspace.hidden = true;
+  view.access.hidden = false;
+  view.accessNotice.textContent = "Session unavailable. Reopen the local service for access.";
+}
+function resetProjection() {
+  cursor = 0;
+  queuePaused = false;
+  turns.clear();
+  messages.clear();
+  activeTask = "";
+  latestTask = "";
+  view.feed.replaceChildren();
+  view.output.textContent = "Reloading committed text…";
+  view.outputState.textContent = "Reloading";
+}
+async function connect(fresh: boolean) {
+  if (retry) clearTimeout(retry);
+  subscription?.abort();
+  const controller = new AbortController();
+  subscription = controller;
+  try {
+    const result = await command({ op: "open" });
+    if (controller.signal.aborted) return;
+    if (result.kind !== "room") throw new Error("Room unavailable");
+    scope = result.scope;
+    const capabilities = await command({ op: "capabilities" });
+    if (controller.signal.aborted) return;
+    if (capabilities.kind === "capabilities") {
+      readOnly = !!capabilities.readOnly;
+      writerAvailable = capabilities.writer;
+      const option = view.mode.querySelector<HTMLOptionElement>('option[value="send"]');
+      if (option) option.disabled = !capabilities.writer;
+      if (!capabilities.writer) {
+        view.mode.value = "post";
+        view.input.placeholder = "Save a note for your writing room";
+        view.writerState.textContent = "Not connected";
+      }
+    }
+    head = result.cursor;
+    view.access.hidden = true;
+    view.workspace.hidden = false;
+    if (fresh) {
+      resetProjection();
+      layout();
+    }
+    syncing = true;
+    await follow({
+      scope,
+      cursor,
+      signal: controller.signal,
+      csrf,
+      onEvent: apply,
+      onInvalid: resetProjection,
+      onReady() {
+        connected = true;
+        syncing = false;
+        controls();
+        announce(readOnly ? "Recovery image · read only" : "Connected · ready for your direction");
+        if (pending) void submit();
+      },
+    });
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    const denied = error instanceof Error && error.message === "denied";
+    if (denied) revokeProjection();
+    offline(denied ? "Session unavailable · reopen the local service" : undefined);
+    if (!denied) scheduleReconnect();
+  }
+}
+view.connect.onsubmit = async (event) => {
+  event.preventDefault();
+  const secret = view.code.value;
+  view.code.value = "";
+  try {
+    const response = await json("/bootstrap", { bootstrap: secret });
+    const result = (await response.json()) as { csrf?: string };
+    if (!response.ok || !result.csrf) {
+      view.accessNotice.textContent = "Access code unavailable. Check the local service.";
+      return;
+    }
+    csrf = result.csrf;
+    void connect(true);
+  } catch {
+    view.accessNotice.textContent = "Local service unavailable. Your code was not saved.";
+  }
+};
+view.composer.onsubmit = (event) => {
+  event.preventDefault();
+  if (!view.input.value.trim() || pending) return;
+  void submit({ op: view.mode.value, text: view.input.value.trim() });
+};
+view.input.onkeydown = (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    view.composer.requestSubmit();
+  }
+};
+view.stop.onclick = () => {
+  if (activeTask) void submit({ op: "stop", task: activeTask });
+};
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !view.stop.disabled && !document.querySelector(":popover-open")) {
+    event.preventDefault();
+    view.stop.click();
+  }
+});
+view.reconnect.onclick = () => {
+  void connect(false);
+};
+view.latest.onclick = bottom;
+view.feed.onscroll = () => {
+  if (following()) view.latest.hidden = true;
+};
+window.addEventListener("offline", () => {
+  subscription?.abort();
+  offline();
+});
+window.addEventListener("online", () => {
+  void connect(false);
+});
+
+const layout = bindLayout(view.workspace, element);
+void (async () => {
+  try {
+    const response = await json("/session");
+    const result = (await response.json()) as { csrf?: string };
+    if (response.ok && result.csrf) {
+      csrf = result.csrf;
+      void connect(true);
+    }
+  } catch {
+    view.accessNotice.textContent = "Local service unavailable.";
+  }
+})();

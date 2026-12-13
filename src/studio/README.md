@@ -35,3 +35,14 @@ Recheck app, studio, policy, store and tests/03 on contract changes. Verify upgr
 - `backup` takes an absolute destination through the trusted owner API only.
 
 See [contracts.ts](contracts.ts) for result variants. Run `node --experimental-strip-types --test tests/03/validation.test.ts` for boundary cases.
+
+Layer 04 integration with [execution](../execution/README.md) and [web](../web/README.md) requires scoped feed authorization, bounded replay and interruption checks in [04](../../tests/04/README.md).
+
+## Streaming operations
+
+- `capabilities` reports whether a Writer adapter was configured. It does not probe a model.
+- `send` uses the same command fields as post, with at most 32,000 UTF-8 bytes and an optional pending task ID in dependsOn. The receipt event is the task ID. A manual post never dispatches work.
+- `feed` takes scope and an exclusive after cursor. Apply events in order and advance to the last applied event, not the reported head. The page holds at most 64 events. Conflict requires reloading from zero.
+- `pause`, `cancel`, `stop`, `resume` and `confirm` take a task and command fields. `steer` adds replacement text for a subsequent attempt. Interruption can cross unseen batches of that same task. Other mismatches conflict. Confirm only after considering potential duplicate execution. No blanket recovery command exists.
+- `read` and deletion cover manual notes. Use the scoped feed for turn inputs, attempts, partial output and terminal events. Generated history has no removal command in this milestone.
+- `pauseRoom` and `resumeRoom` use command fields alone. These gate the whole dispatch queue. An active request needs its own stop. Selective task pause blocks that task and dependent work while leaving other work eligible.

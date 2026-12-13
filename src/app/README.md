@@ -24,7 +24,7 @@ Headless bearer or owner bootstrap into HttpOnly browser session. Never log cont
 
 Recheck app, studio, policy, store and tests/03 on contract changes. Verify upgrade and restore on schema changes.
 
-`openApp(privateDirectory, observe?)` returns the trusted local owner handle.
+`openApp(privateDirectory, observe?, provider?)` returns the trusted local owner handle.
 Call `execute(request)` and await the result. Close the HTTP listener before
 `app.close()`. The optional synchronous observer receives only a recognized
 operation name or unknown and a result category. A diagnostic sink failure
@@ -42,4 +42,6 @@ csrf value in memory and send X-CSRF-Token with the HttpOnly session cookie.
 Headless callers instead present the independent bearer token without Origin.
 POST /api accepts application/json up to 256 KiB. Backup is in-process only.
 A successful request returns 200. Invalid input, denial, revision conflict and
-unavailability return 400, 403, 409 and 503 respectively. No UI is served yet.
+unavailability return 400, 403, 409 and 503 respectively. The compiled service serves the Living Room at the origin root. See [session and feed](../policy/README.md).
+
+Layer 04 integration with [execution](../execution/README.md) and [web](../web/README.md) requires scoped feed authorization, bounded replay and interruption checks in [04](../../tests/04/README.md).

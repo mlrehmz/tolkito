@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { copyFile, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,4 +19,9 @@ if (compiler.error) {
   process.exitCode = 1;
 } else {
   process.exitCode = compiler.status ?? 1;
+}
+
+if (process.exitCode === 0) {
+  for (const file of ["index.html", "room.css"])
+    await copyFile(resolve(projectRoot, "src/web", file), resolve(outputDirectory, "web", file));
 }
