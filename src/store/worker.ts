@@ -250,7 +250,14 @@ async function execute(request: Request): Promise<Result> {
     synchronizeDeletions();
     if (request.op === "open") return { kind: "room", scope, cursor: head() };
     if (restoreSource && request.op !== "read") return { kind: "error", code: "denied" };
-    if (request.op === "backup") return await createBackup(resolve(request.destination));
+    if (request.op === "backup") {
+      // Backup reads the live database. Only the destination is being written.
+      try {
+        return await createBackup(resolve(request.destination));
+      } catch {
+        return { kind: "error", code: "unavailable" };
+      }
+    }
     if (!sameScope(request.scope)) return { kind: "error", code: "denied" };
     if (request.op === "post" || request.op === "delete") return command(request);
     if (request.op === "preview") {

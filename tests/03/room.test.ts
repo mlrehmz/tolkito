@@ -165,3 +165,22 @@ test("03.5 recovery images cannot create divergent message or deletion histories
     await restored.close();
   }
 });
+
+test("03.5 a missing backup parent leaves live posts and deletes available", async (t) => {
+  const { submit, dir, post } = await fixture(t);
+  assert.deepEqual(await submit({ op: "backup", destination: join(dir, "missing", "backup") }), {
+    kind: "error",
+    code: "unavailable",
+  });
+  const saved = await submit(post);
+  assert.equal(saved.kind, "receipt");
+  const result = await submit({
+    op: "delete",
+    scope: post.scope,
+    id: "remove",
+    expected: saved.cursor,
+    event: saved.event,
+    confirm: true,
+  });
+  assert.equal(result.kind, "receipt");
+});
