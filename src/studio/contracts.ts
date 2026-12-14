@@ -17,6 +17,8 @@ import type { Action, EvolutionView, Study } from "../evolution/types.ts";
 import type { ScriptAction, ScriptView } from "../scripts/types.ts";
 import type { releaseView, restoreOptions } from "../store/evaluation.ts";
 export type Request =
+  | { op: "capabilities" }
+  | { op: "layout"; settings: string }
   | ({ op: "evaluate"; action: EvaluationAction } & Command)
   | { op: "evaluation"; id: string; scope: Scope }
   | { op: "releases"; scope: Scope }
@@ -60,7 +62,8 @@ export type Result =
   | { kind: "restorePreview"; view: NonNullable<ReturnType<typeof restoreOptions>> }
   | { kind: "experiments"; view: EvolutionView }
   | { kind: "export"; revision: number; text: string }
-  | { kind: "capabilities"; writer: boolean; readOnly?: true }
+  | { kind: "capabilities"; writer: boolean; trial?: string; readOnly?: true; settings?: string }
+  | { kind: "layout" }
   | { kind: "feed"; cursor: number; events: FeedEvent[] }
   | { kind: "room"; scope: Scope; cursor: number }
   | { kind: "receipt"; event: string; cursor: number }

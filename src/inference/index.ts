@@ -2,6 +2,7 @@ import { visibleContent } from "./visible.ts";
 /** A provider never owns scheduling or releases an execution slot. */
 export type Provider = {
   local?: boolean;
+  supervised?: true;
   model: string;
   stream(input: {
     brief: string;

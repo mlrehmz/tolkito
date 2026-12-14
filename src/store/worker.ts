@@ -317,6 +317,19 @@ async function execute(request: Request | Internal): Promise<Outcome> {
   try {
     synchronizeDeletions();
     if (request.op === "open") return { kind: "room", scope, cursor: head() };
+    if (request.op === "capabilities") {
+      const settings = db.prepare("SELECT value FROM metadata WHERE key='layout'").get()?.value;
+      return {
+        kind: "capabilities",
+        writer: false,
+        ...(typeof settings === "string" ? { settings } : {}),
+      };
+    }
+    if (request.op === "layout") {
+      if (restoreSource) return { kind: "error", code: "denied" };
+      db.prepare("INSERT OR REPLACE INTO metadata VALUES('layout',?)").run(request.settings);
+      return { kind: "layout" };
+    }
     if (restoreSource && request.op !== "read" && request.op !== "feed" && request.op !== "export")
       return { kind: "error", code: "denied" };
     if (

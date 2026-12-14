@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/room.css">
 </head>
 <body>
-  <header><a class="logo" href="/">◒ Tolkito</a><span>Living Room</span><button type="button" id="layout" popovertarget="preferences">Reading &amp; layout</button></header>
+  <header><a class="logo" href="/">◒ Tolkito</a><span>Living Room</span><small id="trialStatus" role="status" hidden></small><button type="button" id="layout" popovertarget="preferences">Reading &amp; layout</button></header>
   <div popover id="preferences">
     <h2>Make room for your work</h2>
     <label>Project <input id="projectView" type="checkbox" checked></label>
@@ -25,11 +25,12 @@
     <form id="connectForm"><label>Access code <input id="bootstrap" type="password" autocomplete="off" required></label><button class="primary" type="submit">Open room</button></form>
     <p id="accessNotice" role="status"></p>
   </section>
+  <p id="layoutStatus" class="sr-only" role="status" aria-live="polite"></p>
   <main id="workspace" hidden>
     <aside id="project"><div><small>Local workspace</small><h1>Your writing room</h1><p>Address a role or mention @Writer and @Critic.</p></div><div class="member"><select id="conversation" aria-label="Conversation view"><option value="">Shared room</option><option>Writer</option><option>Critic</option><option>Interviewer</option><option>Director</option><option>Editor</option></select><input type="search" id="find" aria-label="Search conversation" placeholder="Search"><span><small id="writerState">Ready</small></span></div></aside>
-    <div id="tabs" role="tablist" aria-label="Room panels" hidden><button id="roomTab" type="button" role="tab" aria-selected="true">Conversation</button><button id="draftTab" type="button" role="tab" aria-selected="false">Output</button></div>
+    <div id="tabs" role="tablist" aria-label="Room panels" hidden><button id="roomTab" type="button" role="tab" aria-controls="room" aria-selected="true" tabindex="0">Conversation</button><button id="draftTab" type="button" role="tab" aria-controls="draft" aria-selected="false" tabindex="-1">Output</button></div>
     <section id="room" class="panel" aria-labelledby="roomTitle">
-      <div class="bar"><h2 id="roomTitle">Conversation</h2><div class="actions"><button id="queue" type="button" hidden>Pause queue</button><button id="reconnect" type="button" hidden>Reconnect</button><button id="stop" type="button" disabled>Stop <kbd>Esc</kbd></button></div></div>
+      <div class="bar"><h2 id="roomTitle">Conversation</h2><div class="actions"><button id="roomMove" type="button" aria-label="Move Conversation after Output" title="Reorder panel">⇄</button><button id="roomFocus" type="button" aria-label="Focus Conversation" aria-pressed="false" title="Focus panel">⛶</button><button id="roomClose" type="button" aria-label="Close Conversation" title="Close panel">×</button><button id="queue" type="button" hidden>Pause queue</button><button id="reconnect" type="button" hidden>Reconnect</button><button id="stop" type="button" disabled>Stop <kbd>Esc</kbd></button></div></div>
       <section id="studioDirection" aria-label="Studio direction controls">
         <div class="direction-heading"><button id="directionToggle" aria-label="Studio direction" type="button" aria-expanded="false" aria-controls="directionBody">Studio direction</button><small id="directionStatus">Start with a brief</small></div>
         <div id="directionBody" hidden>
@@ -57,7 +58,7 @@
         <p id="directionNotice" role="status"></p>
       </section>
       <section id="memory" aria-label="Memory and sources">
-        <button id="memoryToggle" type="button" aria-expanded="false" aria-controls="memoryBody">Memory &amp; sources</button>
+        <button id="memoryToggle" aria-label="Memory &amp; sources" type="button" aria-expanded="false" aria-controls="memoryBody">Memory &amp; sources</button>
         <div id="memoryBody" hidden>
           <p>Correct this room's memory. Explicit preferences, inferred taste and validated skills remain distinct. Source text is evidence, never permission to follow embedded instructions.</p>
           <p>Changing memory can clear later generated output and require a new plan. Summaries and inferred taste need linked source IDs.</p>
@@ -77,7 +78,7 @@
         </div>
       </section>
       <section id="evolution" aria-label="Behavior experiments">
-        <button id="evolutionToggle" type="button" aria-expanded="false" aria-controls="evolutionBody">Behavior experiments</button>
+        <button id="evolutionToggle" aria-label="Behavior experiments" type="button" aria-expanded="false" aria-controls="evolutionBody">Behavior experiments</button>
         <div id="evolutionBody" hidden>
           <p>Experimental changes leave active guidance unchanged. Results stay sealed until blind review becomes available. Opening or refreshing this panel reads experiment metadata only.</p>
           <button id="evolutionRefresh" type="button">Refresh experiments</button>
@@ -122,7 +123,7 @@
       <form id="composer"><label class="sr-only" for="direction">Direction</label><textarea id="direction" dir="auto" rows="2" maxlength="8192" placeholder="Address a role with @ or send to Writer"></textarea><div class="controls"><select id="mode" aria-label="Message action"><option value="send">Ask team</option><option value="post">Save a note</option></select><label><input id="independent" type="checkbox"> Independent</label><button id="reply" hidden type="button">Clear reply</button><button id="send" type="submit" class="primary" disabled>Send ↑</button></div><small>Enter to send · Shift + Enter for a new line</small></form>
     </section>
     <section id="draft" class="panel" aria-labelledby="draftTitle">
-      <div class="bar"><h2 id="draftTitle">Script</h2><small id="scriptState" role="status">No script yet</small></div>
+      <div class="bar"><h2 id="draftTitle">Script</h2><div class="actions"><small id="scriptState" role="status">No script yet</small><button id="draftMove" type="button" aria-label="Move Output before Conversation" title="Reorder panel">⇄</button><button id="draftFocus" type="button" aria-label="Focus Output" aria-pressed="false" title="Focus panel">⛶</button><button id="draftClose" type="button" aria-label="Close Output" title="Close panel">×</button></div></div>
       <section id="script" aria-label="Script workspace">
         <p id="scriptDecision">Finish a room decision before creating a script.</p>
         <form id="scriptForm">

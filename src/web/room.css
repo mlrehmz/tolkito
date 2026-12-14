@@ -2,13 +2,15 @@
   box-sizing: border-box;
 }
 :root {
-  --bg: #edece1;
-  --panel: #fffef9;
-  --ink: #193e36;
-  --muted: #50635a;
-  --line: #ccd4c8;
-  --accent: #20634f;
-  --soft: #deeee2;
+  --radius: 5px;
+  --gutter: clamp(12px, 1.6vw, 24px);
+  --bg: #f1f3f4;
+  --panel: #ffffff;
+  --ink: #20272b;
+  --muted: #52616a;
+  --line: #d5dce0;
+  --accent: #006657;
+  --soft: #e6f4f0;
   color-scheme: light;
   font:
     15px / 1.5 system-ui,
@@ -56,9 +58,9 @@ select {
 button,
 select {
   border: 0;
-  border-radius: 20px;
+  border-radius: var(--radius);
   background: transparent;
-  padding: 8px 13px;
+  padding: 6px 10px;
   font-size: 13px;
   font-weight: 600;
 }
@@ -83,11 +85,11 @@ button:disabled {
   display: none;
 }
 header {
-  height: 68px;
+  height: 48px;
   display: flex;
   align-items: center;
   gap: 20px;
-  padding: 0 3%;
+  padding: 0 var(--gutter);
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
@@ -101,7 +103,7 @@ header > :where(button) {
 }
 .logo {
   color: var(--ink);
-  font-size: 24px;
+  font-size: 19px;
   font-weight: 700;
   letter-spacing: -1px;
   text-decoration: none;
@@ -113,7 +115,7 @@ p {
 }
 h1,
 h2 {
-  font-size: 22px;
+  font-size: 18px;
   line-height: 1.2;
   letter-spacing: -0.6px;
 }
@@ -128,7 +130,7 @@ small {
   margin: 10vh auto;
   padding: 30px;
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: var(--radius);
   background: var(--panel);
 }
 #access p {
@@ -147,7 +149,7 @@ input[type="password"] {
   padding: 10px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 .primary {
   background: var(--accent);
@@ -160,9 +162,9 @@ input[type="password"] {
   position: relative;
   display: grid;
   max-width: 1900px;
-  height: calc(100dvh - 68px);
+  height: calc(100dvh - 48px);
   margin: auto;
-  padding: 0 3% 20px;
+  padding: 0 var(--gutter) 12px;
   gap: 16px;
 }
 #project {
@@ -203,12 +205,12 @@ input[type="password"] {
   overflow: hidden;
   min-height: 0;
   min-width: 0;
-  border-radius: 22px;
+  border: 1px solid var(--line);
   background: color-mix(in srgb, var(--panel) var(--opacity, 100%), transparent);
 }
 .bar {
-  min-height: 62px;
-  padding: 12px 6%;
+  min-height: 44px;
+  padding: 5px var(--gutter);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -217,7 +219,7 @@ input[type="password"] {
   flex: none;
 }
 .bar h2 {
-  font-size: 20px;
+  font-size: 15px;
 }
 .actions {
   display: flex;
@@ -228,14 +230,14 @@ kbd {
     10px system-ui,
     sans-serif;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius);
   padding: 1px 3px;
   margin-left: 3px;
 }
 #notice {
   min-height: 39px;
   flex: none;
-  padding: 9px 6%;
+  padding: 7px var(--gutter);
   color: var(--muted);
   font-size: 12px;
 }
@@ -248,7 +250,7 @@ kbd {
 }
 #feed {
   flex: 1;
-  padding: 0 6% 14px;
+  padding: 0 var(--gutter) 14px;
 }
 article {
   display: flex;
@@ -269,7 +271,7 @@ article {
   white-space: pre-wrap;
   margin-top: 5px;
   padding: 11px 16px;
-  border-radius: 0 17px 17px 17px;
+  border-radius: var(--radius);
   background: var(--bg);
 }
 .creator {
@@ -281,7 +283,7 @@ article {
 }
 .creator .speech {
   background: var(--soft);
-  border-radius: 17px 0 17px 17px;
+  border-radius: var(--radius);
 }
 .turn-state {
   margin-top: 5px;
@@ -298,10 +300,10 @@ article {
 }
 #composer {
   flex: none;
-  margin: 0 5% 18px;
+  margin: 0 var(--gutter) 12px;
   padding: 10px;
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: var(--radius);
   background: var(--panel);
 }
 textarea {
@@ -370,7 +372,7 @@ select {
   overflow: auto;
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: 15px;
+  border-radius: var(--radius);
   background: var(--panel);
   color: var(--ink);
   box-shadow: 0 10px 35px #0002;
@@ -533,7 +535,7 @@ select {
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--ink);
-  border-radius: 9px;
+  border-radius: var(--radius);
 }
 .message details {
   margin-top: 8px;
@@ -571,12 +573,12 @@ select {
 #studioDirection {
   flex: none;
   max-height: 55%;
-  min-height: 44px;
+  min-height: 38px;
   overflow-wrap: anywhere;
   font-family: var(--reading, system-ui), sans-serif;
   overflow: auto;
   border-bottom: 1px solid var(--line);
-  padding: 4px 6% 8px;
+  padding: 2px var(--gutter) 8px;
   font-size: calc(13px * var(--scale, 1));
 }
 .direction-heading,
@@ -622,7 +624,7 @@ select {
   min-width: 0;
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--panel);
   padding: 7px;
   font: inherit;
@@ -649,7 +651,7 @@ select {
 }
 #pendingDecision {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   padding: 7px 10px;
   margin-top: 5px;
   background: var(--soft);
@@ -685,7 +687,7 @@ select {
   max-height: 55%;
   overflow: auto;
   border-bottom: 1px solid var(--line);
-  padding: 4px 6%;
+  padding: 2px var(--gutter);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -700,7 +702,7 @@ select {
   max-width: 100%;
   padding: 7px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--panel);
 }
 #memory pre {
@@ -735,7 +737,7 @@ select {
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--panel);
   padding: 8px;
   box-sizing: border-box;
@@ -785,7 +787,7 @@ select {
   max-height: 55%;
   overflow: auto;
   border-bottom: 1px solid var(--line);
-  padding: 4px 6%;
+  padding: 2px var(--gutter);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -801,7 +803,7 @@ select {
   padding: 7px;
   box-sizing: border-box;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--panel);
 }
 #evolution pre {
@@ -838,4 +840,110 @@ select {
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-block: 0.75rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.bar {
+  flex-wrap: wrap;
+  gap: 4px;
+  background: color-mix(in srgb, var(--panel) 65%, var(--bg));
+}
+#workspace .bar h2 {
+  letter-spacing: -0.2px;
+}
+.actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+#workspace .actions button {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 3px 6px;
+}
+#workspace .actions button[title] {
+  font-size: 17px;
+  color: var(--muted);
+}
+#workspace .actions button[aria-pressed="true"],
+#workspace button:active {
+  background: var(--soft);
+  color: var(--accent);
+}
+#trialStatus[hidden] {
+  display: none;
+}
+#trialStatus {
+  overflow-wrap: anywhere;
+  letter-spacing: 0;
+}
+#room {
+  overflow-y: auto;
+}
+#feed {
+  min-height: 100px;
+}
+#room :is(#studioDirection, #memory, #evolution) {
+  resize: vertical;
+}
+#room
+  :is(#studioDirection, #memory, #evolution):has(> div[hidden]):not(
+    :has(#pendingDecision:not([hidden]))
+  ) {
+  resize: none;
+  max-height: 44px;
+}
+#room :is(#directionToggle, #memoryToggle, #evolutionToggle) {
+  text-align: start;
+  padding-inline: 2px;
+}
+#room :is(#memoryToggle, #evolutionToggle)::before {
+  content: "▸ ";
+  color: var(--muted);
+}
+#room :is(#memoryToggle, #evolutionToggle)[aria-expanded="true"]::before {
+  content: "▾ ";
+}
+#workspace #script label {
+  font-size: 13px;
+  font-weight: 550;
+}
+#script textarea {
+  font-weight: 400;
+}
+#workspace .speech {
+  border-radius: 0;
+  background: none;
+  padding: 2px 0;
+}
+#workspace .creator {
+  flex-direction: row;
+  margin-left: 0;
+}
+#workspace article {
+  border-bottom: 1px solid var(--line);
+}
+#workspace .creator .speech {
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: 12px;
+}
+#workspace #composer:focus-within {
+  border-color: var(--accent);
+}
+@media (max-width: 740px) {
+  .bar {
+    padding: 4px 8px;
+  }
+  .actions button {
+    min-height: 32px;
+  }
+  #trialStatus {
+    font-size: 10px;
+  }
 }

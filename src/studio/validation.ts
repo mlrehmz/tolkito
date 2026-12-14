@@ -58,10 +58,65 @@ function scope(value: unknown): value is Scope {
 function cursor(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
+function validLayout(settings: unknown): settings is string {
+  if (
+    typeof settings !== "string" ||
+    Buffer.byteLength(settings) > 512 ||
+    Buffer.from(settings).toString() !== settings
+  )
+    return false;
+  try {
+    const value: unknown = JSON.parse(settings);
+    if (
+      !record(value) ||
+      !only(
+        value,
+        "version",
+        "project",
+        "room",
+        "draft",
+        "order",
+        "selected",
+        "fraction",
+        "projectHeight",
+        "theme",
+        "face",
+        "size",
+        "alpha",
+      )
+    )
+      return false;
+    const number = (v: unknown, min: number, max: number) =>
+      typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
+    return (
+      value.version === 1 &&
+      typeof value.project === "boolean" &&
+      typeof value.room === "boolean" &&
+      typeof value.draft === "boolean" &&
+      (value.room || value.draft) &&
+      typeof value.order === "string" &&
+      ["room", "draft"].includes(value.order) &&
+      typeof value.selected === "string" &&
+      ["room", "draft"].includes(value.selected) &&
+      number(value.fraction, 0.35, 0.75) &&
+      number(value.projectHeight, 52, 2000) &&
+      typeof value.theme === "string" &&
+      ["system", "light", "dark"].includes(value.theme) &&
+      typeof value.face === "string" &&
+      ["system-ui", "Georgia, serif"].includes(value.face) &&
+      number(value.size, 100, 150) &&
+      number(value.alpha, 70, 100)
+    );
+  } catch {
+    return false;
+  }
+}
 export function parseRequest(input: unknown): Request | { op: "capabilities" } | null {
   if (!record(input)) return null;
   const { op } = input;
   if (op === "capabilities" && only(input, "op")) return { op };
+  if (op === "layout" && only(input, "op", "settings") && validLayout(input.settings))
+    return { op, settings: input.settings };
   if (op === "open" && only(input, "op")) return { op };
   if (
     op === "backup" &&

@@ -102,6 +102,7 @@ let syncing = false;
 let replayHead = 0;
 let memoryPending = 0;
 let scriptPending = 0;
+let trial = "";
 let writerAvailable = false;
 const phases: Record<string, string> = {
   queued: "Queued",
@@ -149,7 +150,9 @@ function controls() {
   view.writerState.textContent = connected
     ? writerAvailable
       ? activeTask
-        ? "Working"
+        ? trial
+          ? "Check terminal · hosted turn"
+          : "Working"
         : "Ready"
       : "No provider selected"
     : "Offline";
@@ -536,6 +539,12 @@ async function connect(fresh: boolean) {
     if (capabilities.kind === "capabilities") {
       readOnly = !!capabilities.readOnly;
       writerAvailable = capabilities.writer;
+      trial = capabilities.trial ?? "";
+      if (trial) {
+        const status = element("trialStatus");
+        status.hidden = false;
+        status.textContent = `${trial} · Approve each send in the terminal`;
+      }
       const option = view.mode.querySelector<HTMLOptionElement>('option[value="send"]');
       if (option) option.disabled = !capabilities.writer;
       if (!capabilities.writer) {
@@ -550,6 +559,12 @@ async function connect(fresh: boolean) {
     view.workspace.hidden = false;
     if (fresh) {
       resetProjection();
+      layout ??= bindLayout(
+        view.workspace,
+        element,
+        capabilities.kind === "capabilities" ? capabilities.settings : undefined,
+        saveSettings,
+      );
       layout();
     }
     syncing = true;
@@ -634,7 +649,19 @@ window.addEventListener("online", () => {
   void connect(false);
 });
 
-const layout = bindLayout(view.workspace, element);
+let layout: (() => void) | undefined;
+let saves = Promise.resolve();
+function saveSettings(settings: string) {
+  if (readOnly) return;
+  saves = saves
+    .then(async () => {
+      const result = await command({ op: "layout", settings });
+      if (result.kind !== "layout") throw Error();
+    })
+    .catch(() => {
+      view.notice.textContent = "Layout was not saved. Reconnect and adjust the layout again.";
+    });
+}
 void (async () => {
   try {
     const response = await json("/session");

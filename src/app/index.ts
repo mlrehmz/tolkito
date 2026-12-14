@@ -25,21 +25,29 @@ export async function openApp(
     async execute(input) {
       const request = parseRequest(input);
       if (
+        provider?.supervised &&
+        request?.op === "memory" &&
+        request.action.kind === "save" &&
+        request.action.source === "reference"
+      )
+        return { kind: "error", code: "denied" };
+      if (
         request?.op === "evolve" &&
         request.action.kind === "run" &&
         (!runner || provider?.local !== true)
       )
         return { kind: "error", code: "denied" };
-      const result: Result =
-        request?.op === "capabilities"
-          ? {
-              kind: "capabilities",
-              writer: !!runner,
-              ...(store.readOnly ? { readOnly: true as const } : {}),
-            }
-          : request
-            ? await store.execute(request)
-            : { kind: "error", code: "invalid" };
+      let result: Result = request
+        ? await store.execute(request)
+        : { kind: "error", code: "invalid" };
+      if (result.kind === "capabilities") {
+        result = {
+          ...result,
+          writer: !!runner,
+          ...(provider?.supervised ? { trial: provider.model } : {}),
+          ...(store.readOnly ? { readOnly: true as const } : {}),
+        };
+      }
       if (request && result.kind === "receipt") {
         if (request.op === "evolve") {
           if (request.action.kind === "run") runner?.wake();
