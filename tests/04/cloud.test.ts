@@ -50,6 +50,7 @@ test("fixed hosts, models, authentication, bounded payload and streaming", async
         assert.equal(body.max_tokens, 512);
         assert.equal(body.stream_options.include_usage, true);
         assert.equal(body.reasoning_format, undefined);
+        if (vendor === "groq") assert.equal(body.reasoning_effort, "low");
         return sse(complete);
       };
       const provider = cloudTransport(vendor, env);
@@ -190,6 +191,46 @@ test("Groq usage on the last choice accounts for the request without displaying 
       { type: "delta", text: "Hello", sequence: 1 },
       { type: "done", tokens: 12 },
     ]);
+  } finally {
+    globalThis.fetch = old;
+  }
+});
+
+test("04.4 Workers AI reports per-frame usage and repeats empty stop before aggregate", async () => {
+  const old = globalThis.fetch;
+  const frame = (
+    delta: object,
+    finish_reason: string | null,
+    prompt_tokens: number,
+    completion_tokens: number,
+  ) =>
+    "data: " +
+    JSON.stringify({
+      choices: [{ delta, finish_reason }],
+      usage: { prompt_tokens, completion_tokens, total_tokens: prompt_tokens + completion_tokens },
+    }) +
+    "\n\n";
+  const start =
+    frame({ content: "Hi" }, null, 20, 1) +
+    frame({ content: "!" }, null, 0, 1) +
+    frame({}, "stop", 0, 1) +
+    frame({}, "stop", 0, 0);
+  const total = frame({}, "stop", 20, 3);
+  try {
+    let data = start + total;
+    globalThis.fetch = async () => sse(data + "data: [DONE]\n\n");
+    const run = () => collect(cloudTransport("cloudflare", env).stream(input()));
+    assert.deepEqual(await run(), [
+      { type: "delta", sequence: 1, text: "Hi" },
+      { type: "delta", sequence: 2, text: "!" },
+      { type: "done", tokens: 23 },
+    ]);
+    for (data of [
+      start,
+      start + frame({ content: "late" }, "stop", 20, 3),
+      start + total + frame({}, "stop", 22, 3),
+    ])
+      await assert.rejects(run());
   } finally {
     globalThis.fetch = old;
   }

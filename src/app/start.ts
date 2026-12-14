@@ -47,7 +47,7 @@ async function select(directory: string) {
       } catch (error) {
         const message =
           error instanceof Error &&
-          /^(Check provider quota before another trial|Verify credentials and account access|Check model and streaming support|Shorten the trial prompt|Transfer declined|Trial exhausted or a previous request has unknown usage)$/.test(
+          /^(No visible reply\. Check usage and shorten the prompt|Check provider quota before another trial|Verify credentials and account access|Check model and streaming support|Shorten the trial prompt|Transfer declined|Trial exhausted or a previous request has unknown usage)$/.test(
             error.message,
           )
             ? error.message

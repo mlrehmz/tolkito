@@ -16,10 +16,35 @@ const { chromium } = require("playwright-core");
     await page.route("**/*", (route) =>
       new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
     );
+    let failed = false;
+    await page.route("**/api", (route) => {
+      if (!failed && route.request().postDataJSON().op === "capabilities") {
+        failed = true;
+        return route.abort();
+      }
+      return route.fallback();
+    });
     await page.goto(service.origin);
+    assert(await page.locator("#workspace").isHidden());
     await page.getByLabel("Access code").fill(service.bootstrap);
     await page.getByRole("button", { name: "Open room", exact: true }).click();
     await page.locator("#workspace").waitFor({ state: "visible" });
+    await page.waitForFunction(() => !document.querySelector("#send").disabled);
+    assert(failed);
+    assert(await page.locator("#access").isHidden());
+    assert(await page.locator("#tabs").isHidden());
+    assert(
+      await page.locator("#workspace").evaluate((el) => el.style.gridTemplateColumns.length > 0),
+    );
+    assert.match(await page.locator("#notice").textContent(), /notes only/i);
+    assert.match(await page.locator("#outputState").textContent(), /No turn yet/);
+    assert.doesNotMatch(await page.locator("#output").textContent(), /Reloading/);
+    const resize = page.locator("#projectSplit");
+    await resize.press("ArrowUp");
+    const height = (await page.locator("#project").boundingBox()).height;
+    assert(height >= 96);
+    await resize.press("ArrowDown");
+    assert((await page.locator("#project").boundingBox()).height > height);
     await page.locator("#scriptBody").fill("Unsent draft");
     await page.locator("#scriptBody").evaluate((el) => el.setSelectionRange(2, 7));
     await page.locator("#draftMove").click();

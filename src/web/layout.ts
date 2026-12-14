@@ -124,7 +124,7 @@ export function bindLayout(
     tabs.hidden = !mobile || !both || !!focused;
     const gap = innerWidth <= 1000 ? 0 : 16;
     const height = Math.min(
-      Math.max(projectHeight, mobile ? 52 : 65),
+      Math.max(projectHeight, mobile ? 52 : 96),
       Math.max(65, workspace.clientHeight - 300),
     );
     workspace.style.gridTemplateRows = `${project.hidden ? "" : `${height}px `}${tabs.hidden ? "" : "36px "}minmax(0,1fr)`;
@@ -236,7 +236,11 @@ export function bindLayout(
     const horizontal = grip === projectSplit;
     let previous = 0;
     const move = (delta: number) => {
-      if (horizontal) projectHeight = Math.max(52, Math.min(2000, projectHeight + delta));
+      if (horizontal)
+        projectHeight = Math.max(
+          innerWidth <= 740 ? 52 : 96,
+          Math.min(2000, project.offsetHeight + delta),
+        );
       else
         fraction = Math.max(
           0.35,

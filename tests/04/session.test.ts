@@ -53,6 +53,7 @@ test("04.4 a settled trial checks remaining slots before asking to transfer agai
     {
       model: "fixture",
       async *stream() {
+        yield { type: "delta", sequence: 1, text: "Hello" };
         yield { type: "done", tokens: 6 };
       },
     },
@@ -69,9 +70,34 @@ test("04.4 a settled trial checks remaining slots before asking to transfer agai
       text: "short",
       signal: new AbortController().signal,
     }))
-      assert.equal(part.type, "done");
+      assert.ok(part.type === "done" || part.type === "delta");
   };
   await send("first");
   await assert.rejects(send("second"), /exhausted/);
   assert.equal(approvals, 1);
+});
+
+test("04.4 an empty hosted response cannot complete a writing task", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "empty-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const p = supervised(
+    dir,
+    {
+      model: "fixture",
+      async *stream() {
+        yield { type: "done", tokens: 512 };
+      },
+    },
+    async () => true,
+    1,
+  );
+  await assert.rejects(async () => {
+    for await (const part of p.stream({
+      attempt: "empty",
+      brief: "test",
+      text: "hello",
+      signal: new AbortController().signal,
+    }))
+      assert.fail(part.type);
+  }, /No visible/);
 });

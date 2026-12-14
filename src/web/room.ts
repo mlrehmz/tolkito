@@ -154,7 +154,7 @@ function controls() {
           ? "Check terminal · hosted turn"
           : "Working"
         : "Ready"
-      : "No provider selected"
+      : "Notes only · no agent replies"
     : "Offline";
   if (readOnly) view.writerState.textContent = "Read-only image";
   else if (queuePaused) view.writerState.textContent = "Queue paused";
@@ -456,7 +456,8 @@ async function submit(payload?: Record<string, unknown>) {
         chat.acknowledge(pendingView, pending.text);
       pending = undefined;
       const latest = turns.get(latestTask);
-      if (
+      if (operation === "post") announce("Note saved · no agent was asked to reply.");
+      else if (
         latest &&
         ["uncertain", "interrupted", "completed", "paused", "held", "cancelled"].includes(
           latest.phase,
@@ -550,14 +551,14 @@ async function connect(fresh: boolean) {
       if (!capabilities.writer) {
         view.mode.value = "post";
         view.input.placeholder = "Save a note for your writing room";
-        view.writerState.textContent = "Not connected";
+        view.send.textContent = "Save note";
       }
     }
     head = result.cursor;
     replayHead = result.cursor;
     view.access.hidden = true;
     view.workspace.hidden = false;
-    if (fresh) {
+    if (fresh || !layout) {
       resetProjection();
       layout ??= bindLayout(
         view.workspace,
@@ -581,7 +582,19 @@ async function connect(fresh: boolean) {
         connected = true;
         syncing = false;
         controls();
-        announce(readOnly ? "Recovery image · read only" : "Connected · ready for your direction");
+        if (!latestTask) {
+          view.outputState.textContent = "No turn yet";
+          view.output.textContent = writerAvailable
+            ? "Choose Ask team to start an agent turn."
+            : "Saved notes do not start agent turns.";
+        }
+        announce(
+          readOnly
+            ? "Recovery image · read only"
+            : writerAvailable
+              ? "Connected · Ask team starts an agent turn"
+              : "Connected · notes only. Start the room with a model for agent replies.",
+        );
         if (pending) void submit();
       },
     });

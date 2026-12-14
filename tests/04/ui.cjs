@@ -81,6 +81,8 @@ const until = async (check) => {
       inert,
     );
     assert.equal(await page.locator("#feed img").count(), 0);
+    await page.waitForFunction(() => !document.querySelector("#send").disabled);
+    assert.match(await page.locator("#notice").textContent(), /Note saved.*no agent/i);
     assert.equal(await page.locator("#direction").inputValue(), "");
     assert.equal((await app.execute({ op: "read", scope: room.scope })).messages[0].text, inert);
     const secrets = await page.evaluate(() => [

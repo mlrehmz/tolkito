@@ -50,11 +50,14 @@ export function supervised(
           )
           .run(attempt, max, limit);
         if (!change.changes) throw Error("Trial exhausted or a previous request has unknown usage");
+        let visible = false;
         for await (const part of transport.stream({ brief, text, attempt, signal })) {
+          if (part.type === "delta" && part.text.trim()) visible = true;
           if (part.type === "done") {
             if (!Number.isSafeInteger(part.tokens) || part.tokens < 1 || part.tokens > max)
               throw Error("Check provider usage");
             db.prepare("UPDATE requests SET tokens=? WHERE id=?").run(part.tokens, attempt);
+            if (!visible) throw Error("No visible reply. Check usage and shorten the prompt");
           }
           yield part;
         }

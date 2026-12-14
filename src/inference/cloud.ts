@@ -40,7 +40,7 @@ export function cloudTransport(vendor: "groq" | "cloudflare", env: NodeJS.Proces
           headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
           body: JSON.stringify({
             model,
-            ...(vendor === "groq" ? { include_reasoning: false } : {}),
+            ...(vendor === "groq" ? { include_reasoning: false, reasoning_effort: "low" } : {}),
             stream: true,
             stream_options: { include_usage: true },
             max_tokens: 512,
@@ -73,7 +73,7 @@ export function cloudTransport(vendor: "groq" | "cloudflare", env: NodeJS.Proces
         let sequence = 0;
         let receivedBytes = 0;
         let tokens: number | undefined;
-        let finished = false;
+        let finished: string | undefined;
         try {
           for (;;) {
             input.signal.throwIfAborted();
@@ -115,7 +115,12 @@ export function cloudTransport(vendor: "groq" | "cloudflare", env: NodeJS.Proces
                 if (!record(choice) || !record(choice.delta))
                   throw new Error("Provider outcome unknown");
                 if (
-                  finished ||
+                  (finished &&
+                    !(
+                      vendor === "cloudflare" &&
+                      choice.finish_reason === finished &&
+                      Object.keys(choice.delta).length === 0
+                    )) ||
                   Object.keys(choice.delta).some(
                     (key) => key !== "content" && key !== "role" && key !== "reasoning",
                   )
@@ -127,7 +132,7 @@ export function cloudTransport(vendor: "groq" | "cloudflare", env: NodeJS.Proces
                     !["stop", "length"].includes(choice.finish_reason)
                   )
                     throw new Error("Provider outcome unknown");
-                  finished = true;
+                  finished = choice.finish_reason;
                 }
                 if (
                   choice.delta.content !== undefined &&
@@ -144,6 +149,19 @@ export function cloudTransport(vendor: "groq" | "cloudflare", env: NodeJS.Proces
                 vendor === "groq" && record(value.x_groq) ? value.x_groq.usage : undefined;
               for (const usage of [value.usage, extension]) {
                 if (usage === undefined || usage === null) continue;
+                // Workers AI emits per-token counters, then a final prompt-inclusive total.
+                if (vendor === "cloudflare" && record(usage) && "prompt_tokens" in usage) {
+                  if (!finished || usage.prompt_tokens === 0) continue;
+                  if (
+                    !Number.isSafeInteger(usage.prompt_tokens) ||
+                    Number(usage.prompt_tokens) < 1 ||
+                    !Number.isSafeInteger(usage.completion_tokens) ||
+                    Number(usage.completion_tokens) < 0 ||
+                    Number(usage.prompt_tokens) + Number(usage.completion_tokens) !==
+                      usage.total_tokens
+                  )
+                    throw Error("Provider outcome unknown");
+                }
                 if (
                   !record(usage) ||
                   !Number.isSafeInteger(usage.total_tokens) ||
