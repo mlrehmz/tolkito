@@ -46,7 +46,7 @@ const { chromium } = require("playwright-core");
     await page.getByLabel("Access code").fill(service.bootstrap);
     await page.getByRole("button", { name: "Open room", exact: true }).click();
     await page.locator("#workspace").waitFor({ state: "visible" });
-    await page.getByRole("button", { name: "Memory & sources", exact: true }).click();
+    await page.getByRole("button", { name: "References & preferences", exact: true }).click();
     assert.equal(await page.getByLabel("Memory text", { exact: true }).isVisible(), true);
     assert.match(
       await page.locator("#memoryBody").innerText(),
@@ -61,7 +61,8 @@ const { chromium } = require("playwright-core");
       .getByText("instruction · opening · revision 1", { exact: true })
       .waitFor();
     assert.equal(await page.locator("#memorySources b b").count(), 0);
-    await page.getByLabel("Direction", { exact: true }).fill("Write the opening and ending");
+    await page.locator('[data-close-context="memoryBody"]').click();
+    await page.getByLabel("Message", { exact: true }).fill("Write the opening and ending");
     await page.locator("#send").click();
     await page.locator(".turn-state").filter({ hasText: "Saved" }).waitFor();
     assert.match(calls[0], /Make only the opening funny/);
@@ -83,6 +84,7 @@ const { chromium } = require("playwright-core");
     const details = await page.locator("article[data-task] details pre").innerText();
     assert.match(details, /Selected evidence · exact revisions[\s\S]*@1 · instruction · opening/);
     assert.match(details, /Make only the opening funny/);
+    await page.locator("#memoryToggle").click();
     await page.getByRole("button", { name: "Edit source", exact: true }).click();
     await page
       .getByLabel("Memory text", { exact: true })
@@ -100,9 +102,8 @@ const { chromium } = require("playwright-core");
       false,
     );
     assert.equal(await page.getByLabel("Memory text", { exact: true }).inputValue(), "");
-    await page
-      .getByLabel("Direction", { exact: true })
-      .fill("Write the updated opening and ending");
+    await page.locator('[data-close-context="memoryBody"]').click();
+    await page.getByLabel("Message", { exact: true }).fill("Write the updated opening and ending");
     await page.locator("#send").click();
     await page.waitForFunction(
       () =>
@@ -113,6 +114,7 @@ const { chromium } = require("playwright-core");
     assert.equal(calls.length, 2);
     assert.match(calls[1], /Make only the opening playful/);
     assert.doesNotMatch(calls[1], /inert correction/);
+    await page.locator("#memoryToggle").click();
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Remove source", exact: true }).click();
     await page.getByText("No saved memory sources.", { exact: true }).waitFor();
@@ -171,6 +173,7 @@ const { chromium } = require("playwright-core");
       /Local only · external transfer prohibited[\s\S]*External claims require verification/,
     );
     assert.equal(await reference.locator("script").count(), 0);
+    await page.locator('[data-close-context="memoryBody"]').click();
     await page.locator("#direction").fill("Check gardening");
     await page.locator("#send").click();
     await page.waitForFunction(() => document.body.textContent.includes("WITHDRAWN_OUTPUT"));
@@ -178,6 +181,7 @@ const { chromium } = require("playwright-core");
     resume();
     await page.waitForFunction(() => !document.body.textContent.includes("WITHDRAWN_OUTPUT"));
     assert.equal(await page.locator('#memoryKind option[value="skill"]').count(), 0);
+    await page.locator("#memoryToggle").click();
     await reference.getByRole("button", { name: "Edit source", exact: true }).click();
     assert.equal(await page.getByLabel("Memory text", { exact: true }).inputValue(), "");
     await page.setViewportSize({ width: 390, height: 844 });

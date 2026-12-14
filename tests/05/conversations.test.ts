@@ -68,6 +68,9 @@ test("05.1 one Writer invitation produces one attributed answer", async (t) => {
   await s.issue({ text: "Write", recipients: ["Writer"] });
   const history = await s.until("completed");
   assert.equal(calls.length, 1);
+  assert.equal(history[1]?.generation?.brief, calls[0]);
+  for (const name of ["Writer", "Editor", "Director", "Critic", "Interviewer"])
+    assert(calls[0]?.includes(name), name);
   assert.equal(history[2]?.sender, "Writer");
   assert.deepEqual(history[0]?.recipients, ["Writer"]);
   assert.equal(history[1]?.generation?.scope.thread, s.scope.thread);
@@ -116,6 +119,7 @@ test("05.3 repeated mentions and delivery invite each recipient exactly once", a
     event: first.event,
   });
   assert.equal(calls.length, 2);
+  for (const brief of calls) assert.match(brief, /Invited: Editor, Critic/);
 });
 test("05.3 reply uses only the addressed output and independent proposals exclude it", async (t) => {
   const calls: string[] = [];

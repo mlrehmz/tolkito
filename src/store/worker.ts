@@ -198,6 +198,21 @@ function command(request: TurnCommand | Extract<Request, { op: "post" | "delete"
     if (old.fingerprint !== fingerprint(request)) return { kind: "error", code: "conflict" };
     return { kind: "receipt", event: String(old.event), cursor: Number(old.cursor) };
   }
+  if ((request.op === "send" || request.op === "post") && request.revisionOf) {
+    const original = db
+      .prepare(
+        "SELECT 1 FROM events WHERE id=? AND actor='creator' AND type=? AND project=? AND timeline=? AND room=? AND thread=? AND payload IS NOT NULL",
+      )
+      .get(
+        request.revisionOf,
+        request.op === "post" ? "message" : "queued",
+        scope.project,
+        scope.timeline,
+        scope.room,
+        scope.thread,
+      );
+    if (!original) return { kind: "error", code: "denied" };
+  }
   const currentHead = head();
   if (request.expected !== currentHead) {
     // An unseen suffix of this attempt's text cannot invalidate a stop.
@@ -253,7 +268,9 @@ function command(request: TurnCommand | Extract<Request, { op: "post" | "delete"
         request.op === "post" ? "message" : "deleted",
         request.op === "post" ? request.text : null,
         request.id,
-        request.op === "post" ? "[]" : JSON.stringify([{ type: "deletes", event: request.event }]),
+        request.op === "post"
+          ? JSON.stringify(request.revisionOf ? { revisionOf: request.revisionOf } : [])
+          : JSON.stringify([{ type: "deletes", event: request.event }]),
       );
     const cursor = Number(inserted.lastInsertRowid);
     db.prepare("INSERT INTO receipts VALUES(?,?,?,?)").run(

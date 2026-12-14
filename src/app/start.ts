@@ -1,78 +1,107 @@
 import { mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
-import { createInterface } from "node:readline/promises";
-import { cloudTransport } from "../inference/cloud.ts";
-import { localProvider } from "../inference/index.ts";
-import { supervised } from "../inference/session.ts";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { type InferenceVendor, openInference } from "../inference/runtime.ts";
+import { openDesktop } from "./desktop.ts";
+import { ownerEnvironment } from "./environment.ts";
 import { listen } from "./http.ts";
 import { openApp } from "./index.ts";
+import { sessions } from "./sessions.ts";
 
-// Display the single-use code only on an interactive owner terminal.
-if (!process.stdout.isTTY) throw new Error("Start the room from a private interactive terminal");
+const desktop = process.env.TOLKITO_DESKTOP === "1";
+// Manual access codes stay confined to an interactive owner terminal.
+if (!desktop && (!process.stdout.isTTY || !process.stdin.isTTY))
+  throw new Error("Start the room from a private interactive terminal");
 const [directory, endpoint, model, ...extra] = process.argv.slice(2);
-if (!directory || !!endpoint !== !!model || extra.length)
-  throw new Error("Usage: npm start -- <private-directory> [loopback-url model]");
-async function select(directory: string) {
-  if (!endpoint || !model) return undefined;
-  if (endpoint !== "groq" && endpoint !== "cloudflare") return localProvider(endpoint, model);
-  if (!process.stdin.isTTY || process.env.TOLKITO_FREE_ONLY !== "1")
-    throw Error("Verify a free account with billing disabled, then set TOLKITO_FREE_ONLY=1");
-  const transport = cloudTransport(endpoint, process.env);
-  if (model !== transport.model) throw Error(`Expected model ${transport.model}`);
-  const limit = Number(process.env.TOLKITO_REQUEST_LIMIT ?? 1);
-  const trial = supervised(
-    resolve(directory),
-    transport,
-    async (preview, signal) => {
-      const tty = createInterface({ input: process.stdin, output: process.stdout });
-      try {
-        return (
-          (await tty.question(
-            `\nSend this request to ${endpoint}?\n${preview}\nType SEND to approve this request only. Any other answer declines. \n`,
-            { signal },
-          )) === "SEND"
-        );
-      } finally {
-        tty.close();
+if (!!endpoint !== !!model || extra.length)
+  throw new Error("Usage: npm start -- [private-directory] [loopback-url model]");
+const dir = resolve(
+  directory ??
+    process.env.TOLKITO_PROFILE ??
+    join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "tolkito", "profile"),
+);
+await mkdir(dir, { recursive: true, mode: 0o700 });
+const localEndpoint =
+  endpoint && endpoint !== "groq" && endpoint !== "cloudflare"
+    ? endpoint
+    : process.env.TOLKITO_LOCAL_ENDPOINT;
+const localModel = localEndpoint === endpoint ? model : process.env.TOLKITO_LOCAL_MODEL;
+const initial =
+  endpoint && model
+    ? {
+        provider: (endpoint === "groq" || endpoint === "cloudflare"
+          ? endpoint
+          : "local") as InferenceVendor,
+        model,
       }
-    },
-    limit,
+    : undefined;
+const env = await ownerEnvironment(process.env);
+const root = dir;
+const windows = new Map<string, () => Promise<void>>();
+const manage = sessions(root, async (id) => {
+  const focus = windows.get(id);
+  if (focus) return focus();
+  await new Promise<void>((resolve, reject) => {
+    windows.set(id, async () => {});
+    void launch(id)
+      .then(() => reject(Error("Closed")), reject)
+      .finally(() => windows.delete(id));
+    function started(focus: () => Promise<void>) {
+      windows.set(id, focus);
+      resolve();
+    }
+    async function launch(key: string) {
+      await run(key, started);
+    }
+  });
+});
+await run("home", (focus) => windows.set("home", focus));
+windows.delete("home");
+async function run(id: string, ready: (focus: () => Promise<void>) => void) {
+  const dir = id === "home" ? root : join(root, "session-" + id);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const app = await openApp(dir, undefined, undefined, (readOnly) =>
+    openInference(dir, {
+      env,
+      readOnly,
+      ...(localEndpoint && localModel
+        ? { local: { endpoint: localEndpoint, model: localModel } }
+        : {}),
+      ...(initial ? { initial } : {}),
+    }),
   );
-  await mkdir(resolve(directory), { mode: 0o700 });
-  return {
-    ...trial,
-    async *stream(input: Parameters<typeof trial.stream>[0]) {
-      try {
-        yield* trial.stream(input);
-      } catch (error) {
-        const message =
-          error instanceof Error &&
-          /^(No visible reply\. Check usage and shorten the prompt|Check provider quota before another trial|Verify credentials and account access|Check model and streaming support|Shorten the trial prompt|Transfer declined|Trial exhausted or a previous request has unknown usage)$/.test(
-            error.message,
-          )
-            ? error.message
-            : "Check provider usage before retrying";
-        process.stdout.write(`\n${message}. No automatic retry.\n`);
-        throw Error("Trial stopped");
-      }
-    },
-  };
-}
-const provider = await select(directory);
-const app = await openApp(resolve(directory), undefined, provider);
-try {
-  const service = await listen(app);
   try {
-    process.stdout.write(
-      `Open ${service.origin} · ${provider?.supervised ? `${provider.model} · approve each request here` : provider ? "Local Writer" : "Manual notes"}\nOne-time access code: ${service.bootstrap}\nPress Ctrl+C to close.\n`,
+    const caps = await app.execute({ op: "capabilities" });
+    const service = await listen(
+      app,
+      desktop && caps.kind === "capabilities" && !caps.readOnly
+        ? (input) => manage(id, input)
+        : undefined,
     );
-    await new Promise<void>((done) => {
-      process.once("SIGINT", () => done());
-      process.once("SIGTERM", () => done());
+    const shutdown = new AbortController();
+    const finish = () => shutdown.abort();
+    const stop = new Promise<void>((done) => {
+      shutdown.signal.addEventListener("abort", () => done(), { once: true });
+      process.once("SIGINT", finish);
+      process.once("SIGTERM", finish);
     });
+    try {
+      const selection = await app.inference?.({ action: "status" });
+      if (!selection) throw Error("Writer settings unavailable");
+      process.stdout.write(
+        `Open ${service.origin} · ${selection.active.provider === "manual" ? "Manual notes" : selection.active.model}\nProfile: ${dir}\nLLM requests are automatic within the configured allowance. Press Ctrl+C to close.\n`,
+      );
+      if (desktop) await openDesktop(service, shutdown.signal, ready);
+      else {
+        process.stdout.write(`One-time access code: ${service.bootstrap}\n`);
+        await stop;
+      }
+    } finally {
+      process.off("SIGINT", finish);
+      process.off("SIGTERM", finish);
+      await service.close();
+    }
   } finally {
-    await service.close();
+    await app.close();
   }
-} finally {
-  await app.close();
 }

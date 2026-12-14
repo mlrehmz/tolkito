@@ -44,10 +44,39 @@ export function conversations(feed: HTMLElement, input: HTMLTextAreaElement) {
   };
   return {
     filter,
+    carryToShared() {
+      if (!view) return true;
+      const text = input.value;
+      if (!text.trim()) {
+        picker.value = "";
+        picker.dispatchEvent(new Event("change"));
+        return true;
+      }
+      const existing = drafts.get("")?.text ?? "";
+      if (
+        existing.trim() &&
+        existing !== text &&
+        !window.confirm(
+          `Replace the existing Shared room draft with this message? Your ${view} draft will remain saved in its conversation.`,
+        )
+      )
+        return false;
+      const separate = independent.checked;
+      const start = input.selectionStart,
+        end = input.selectionEnd;
+      picker.value = "";
+      picker.dispatchEvent(new Event("change"));
+      input.value = text;
+      independent.checked = separate;
+      input.setSelectionRange(start, end);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    },
     reply(id: string) {
       setReply(id);
       input.focus();
     },
+    dirty: () => !!input.value || [...drafts].some(([id, draft]) => id !== view && !!draft.text),
     current: () => view,
     acknowledge(origin: string, text: unknown) {
       if (origin === view) {

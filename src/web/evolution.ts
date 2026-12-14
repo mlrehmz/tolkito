@@ -28,6 +28,49 @@ export function evolutionControls(
   let epoch = 0;
   const completed = new Map<string, string>();
   const value = (id: string) => node<HTMLInputElement>(id).value;
+  // Keep the writing room useful before the creator chooses to design an experiment.
+  // Reuse the original form controls so validation and exact proposal contracts stay intact.
+  const proposal = document.createElement("details");
+  const proposalSummary = document.createElement("summary");
+  proposalSummary.textContent = "Propose an improvement";
+  form.before(proposal);
+  proposal.append(proposalSummary, form);
+  const stages = [
+    { title: "1. Evidence and expected outcome", first: "Baseline", last: "Risk" },
+    { title: "2. Exact behavior change", first: "Field", last: "Budget" },
+    { title: "3. Comparison plan and limits", first: "Target", last: "Limit" },
+  ];
+  for (const [index, stage] of stages.entries()) {
+    const first = node(stage.first).closest("label");
+    const last = node(stage.last).closest("label");
+    if (!first || !last) throw new Error("Missing experiment form labels");
+    const group = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = stage.title;
+    group.open = index === 0;
+    first.before(group);
+    group.append(summary);
+    let current: ChildNode | null = first;
+    while (current) {
+      const next: ChildNode | null = current.nextSibling;
+      group.append(current);
+      if (current === last) break;
+      current = next;
+    }
+  }
+  // Browser validation must be able to reveal and focus any missing field.
+  form.addEventListener(
+    "invalid",
+    (event) => {
+      if (!(event.target instanceof HTMLElement)) return;
+      let parent = event.target.parentElement;
+      while (parent && parent !== root) {
+        if (parent instanceof HTMLDetailsElement) parent.open = true;
+        parent = parent.parentElement;
+      }
+    },
+    true,
+  );
   function available(write: boolean, inspect = write) {
     enabled = write;
     readable = inspect;

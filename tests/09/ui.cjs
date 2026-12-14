@@ -46,12 +46,43 @@ const { chromium } = require("playwright-core");
       "Explicit experiment workspace exists",
     );
     assert.equal(reads, 0, "No metadata fetch on room open");
-    await page.locator("#evolutionToggle").click();
+    await page.getByRole("button", { name: "How the team learns", exact: true }).click();
     await page.waitForFunction(
       () => document.querySelector("#evolution").dataset.loaded === "true",
     );
     assert.equal(reads, 1);
     assert.equal(calls.length, 0, "Opening experiments never spends");
+    assert.equal(await page.getByLabel("Task-local tactic").isVisible(), true);
+    assert.equal(
+      await page.getByLabel("Expected improvement and falsifiable hypothesis").isVisible(),
+      false,
+    );
+    await page.getByText("Propose an improvement", { exact: true }).focus();
+    await page.keyboard.press("Enter");
+    assert.equal(
+      await page.getByLabel("Expected improvement and falsifiable hypothesis").isVisible(),
+      true,
+    );
+    assert.equal(await page.getByLabel("Before", { exact: true }).isVisible(), false);
+    await page.getByText("2. Exact behavior change", { exact: true }).click();
+    await page.getByText("3. Comparison plan and limits", { exact: true }).click();
+    await page.getByLabel("After", { exact: true }).fill("A retained experimental draft");
+    await page.getByText("Propose an improvement", { exact: true }).click();
+    assert.equal(await page.getByLabel("After", { exact: true }).isVisible(), false);
+    await page.getByText("Propose an improvement", { exact: true }).click();
+    assert.equal(
+      await page.getByLabel("After", { exact: true }).inputValue(),
+      "A retained experimental draft",
+      "Collapsing advanced controls retains the proposal draft",
+    );
+    await page.getByText("3. Comparison plan and limits", { exact: true }).click();
+    await page.locator("#evolutionPropose").click();
+    assert.equal(
+      await page.getByLabel("Target competency", { exact: true }).isVisible(),
+      true,
+      "Required-field validation reveals collapsed fields so the creator can recover",
+    );
+    assert.equal(calls.length, 0, "Revealing and validating a proposal never spends");
     assert.match(await page.locator("#evolutionBaseline").textContent(), /Writer/);
     assert.equal(await page.locator("#evolutionPropose").isEnabled(), true);
     const opened = await app.execute({ op: "open" });

@@ -75,7 +75,12 @@ const { chromium } = require("playwright-core");
     await page.goto(service.origin);
     await page.getByLabel("Access code").fill(service.bootstrap);
     await page.getByRole("button", { name: "Open room", exact: true }).click();
-    await page.locator("#evolutionToggle").click();
+    await page.getByRole("button", { name: "How the team learns", exact: true }).click();
+    assert.equal(
+      await page.getByLabel("Expected improvement and falsifiable hypothesis").isVisible(),
+      false,
+      "Reviewing a completed experiment does not require opening the proposal form",
+    );
     await page.getByRole("button", { name: "Open comparison", exact: true }).click();
     const modal = page.getByRole("dialog", { name: "Behavior evaluation" });
     await modal.getByText("Open at a dark station.", { exact: true }).waitFor();

@@ -33,31 +33,130 @@ const { chromium } = require("playwright-core");
     assert(failed);
     assert(await page.locator("#access").isHidden());
     assert(await page.locator("#tabs").isHidden());
+    assert.equal(await page.locator("#draftView").isChecked(), false);
+    assert.equal(await page.locator("#roomView").isChecked(), true);
+    assert.equal(await page.locator("#projectView").isChecked(), true);
+    assert.equal(await page.locator("#draft").isHidden(), true);
     assert(
       await page.locator("#workspace").evaluate((el) => el.style.gridTemplateColumns.length > 0),
     );
-    assert.match(await page.locator("#notice").textContent(), /notes only/i);
+    assert.match(await page.locator("#notice").textContent(), /choose a provider and model/i);
     assert.match(await page.locator("#outputState").textContent(), /No turn yet/);
     assert.doesNotMatch(await page.locator("#output").textContent(), /Reloading/);
     const resize = page.locator("#projectSplit");
-    await resize.press("ArrowUp");
-    const height = (await page.locator("#project").boundingBox()).height;
-    assert(height >= 96);
-    await resize.press("ArrowDown");
-    assert((await page.locator("#project").boundingBox()).height > height);
+    const originalWidth = (await page.locator("#project").boundingBox()).width;
+    const layoutSaved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api") &&
+        response.request().method() === "POST" &&
+        response.request().postDataJSON().op === "layout",
+    );
+    await resize.press("ArrowRight");
+    const wider = (await page.locator("#project").boundingBox()).width;
+    assert(wider > originalWidth);
+    assert.equal((await layoutSaved).status(), 200);
+    const savedLayout = await app.execute({ op: "capabilities" });
+    assert.equal(savedLayout.kind, "capabilities");
+    assert.equal(JSON.parse(savedLayout.settings).version, 2);
+    assert.equal(JSON.parse(savedLayout.settings).projectWidth, wider);
+    await page.reload();
+    await page.locator("#workspace").waitFor({ state: "visible" });
+    await page.waitForFunction(
+      (width) =>
+        Math.abs(document.querySelector("#project").getBoundingClientRect().width - width) < 1,
+      wider,
+    );
+    const projectSave = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api") &&
+        response.request().method() === "POST" &&
+        response.request().postDataJSON().op === "layout",
+    );
+    await resize.press("ArrowLeft");
+    assert((await page.locator("#project").boundingBox()).width < wider);
+    assert.equal((await projectSave).status(), 200);
+    await page.locator("#directionToggle").click();
+    const drawer = page.locator("#directionBody"),
+      drawerGrip = drawer.locator("[data-resize-context]");
+    await drawerGrip.waitFor({ state: "visible" });
+    const initialDrawerWidth = (await drawer.boundingBox()).width;
+    const drawerSave = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api") &&
+        response.request().method() === "POST" &&
+        response.request().postDataJSON().op === "layout",
+    );
+    await drawerGrip.press("ArrowLeft");
+    const keyboardDrawerWidth = (await drawer.boundingBox()).width;
+    assert.equal(keyboardDrawerWidth, initialDrawerWidth + 16);
+    assert.equal((await drawerSave).status(), 200);
+    const drawerSettings = await app.execute({ op: "capabilities" });
+    assert.equal(JSON.parse(drawerSettings.settings).contextWidth, keyboardDrawerWidth);
+    await page.reload();
+    await page.locator("#workspace").waitFor({ state: "visible" });
+    await page.locator("#directionToggle").click();
+    await page.waitForFunction(
+      (width) =>
+        Math.abs(document.querySelector("#directionBody").getBoundingClientRect().width - width) <
+        1,
+      keyboardDrawerWidth,
+    );
+    const pointerGrip = page.locator("#directionBody [data-resize-context]"),
+      gripBox = await pointerGrip.boundingBox(),
+      pointerStartWidth = (await page.locator("#directionBody").boundingBox()).width;
+    assert(gripBox);
+    const pointerSave = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api") &&
+        response.request().method() === "POST" &&
+        response.request().postDataJSON().op === "layout",
+    );
+    await page.mouse.move(gripBox.x + 3, gripBox.y + gripBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(gripBox.x - 21, gripBox.y + gripBox.height / 2);
+    await page.mouse.up();
+    const pointerDrawerWidth = (await page.locator("#directionBody").boundingBox()).width;
+    assert(pointerDrawerWidth >= pointerStartWidth + 20);
+    assert.equal((await pointerSave).status(), 200);
+    const pointerSettings = await app.execute({ op: "capabilities" });
+    assert.equal(JSON.parse(pointerSettings.settings).contextWidth, pointerDrawerWidth);
+    await page.reload();
+    await page.locator("#workspace").waitFor({ state: "visible" });
+    await page.locator("#directionToggle").click();
+    await page.waitForFunction(
+      (width) =>
+        Math.abs(document.querySelector("#directionBody").getBoundingClientRect().width - width) <
+        1,
+      pointerDrawerWidth,
+    );
+    await page.locator("#briefIntent").fill("Exercise layout preservation");
+    await page.locator("#briefForm button[type=submit]").click();
+    await page.locator("#pendingDecision").waitFor({ state: "visible" });
+    await page.locator("#planToggle").click();
+    await page.locator("#resolutionText").fill("Proceed with the test draft.");
+    await page.locator("#finishDirection").click();
+    await page.waitForFunction(() =>
+      document.querySelector("#scriptDecision").textContent.startsWith("Direction agreed"),
+    );
+    await page.locator("#directionToggle").click();
+    await page.locator("#toggleDraft").click();
+    assert.equal(await page.locator("#draft").isVisible(), true);
     await page.locator("#scriptBody").fill("Unsent draft");
     await page.locator("#scriptBody").evaluate((el) => el.setSelectionRange(2, 7));
-    await page.locator("#draftMove").click();
+    const scriptMenu = page.locator("#draft .panel-menu");
+    await scriptMenu.locator("summary").click({ timeout: 5000 });
+    await page.locator("#draftMove").click({ timeout: 5000 });
     assert.ok(
       await page.evaluate(
         () =>
           document.querySelector("#draft").offsetLeft < document.querySelector("#room").offsetLeft,
       ),
     );
-    await page.locator("#draftFocus").click();
+    await page.locator("#draftFocus").click({ timeout: 5000 });
     assert.equal(await page.locator("#room").isHidden(), true);
-    await page.locator("#draftFocus").click();
+    await page.locator("#draftFocus").click({ timeout: 5000 });
     assert.equal(await page.locator("#room").isVisible(), true);
+    await scriptMenu.locator("summary").click({ timeout: 5000 });
     await page.locator("#draftClose").click();
     assert.equal(await page.locator("#draft").isHidden(), true);
     assert.equal(await page.locator("#roomClose").isDisabled(), true);
@@ -70,6 +169,35 @@ const { chromium } = require("playwright-core");
       [2, 7],
     );
     await page.setViewportSize({ width: 390, height: 844 });
+    try {
+      await page.waitForFunction(
+        () => {
+          const rail = document.querySelector("#project");
+          return rail.hidden && getComputedStyle(rail).display === "none";
+        },
+        null,
+        { timeout: 5000 },
+      );
+    } catch (error) {
+      const railState = await page.locator("#project").evaluate((rail) => ({
+        hidden: rail.hidden,
+        display: getComputedStyle(rail).display,
+        viewport: innerWidth,
+        drawerOpen: rail.closest("#workspace").classList.contains("teamDrawerOpen"),
+      }));
+      throw new Error(`Team rail did not hide at mobile width: ${JSON.stringify(railState)}`, {
+        cause: error,
+      });
+    }
+    assert.equal(await page.locator("#project").isHidden(), true);
+    await page.locator("#toggleProject").click();
+    assert.equal(await page.locator("#project").isVisible(), true);
+    assert.equal(
+      await page.locator("#workspace").evaluate((el) => el.classList.contains("teamDrawerOpen")),
+      true,
+    );
+    await page.locator("#toggleProject").click();
+    assert.equal(await page.locator("#project").isHidden(), true);
     await page.locator("#roomTab").focus();
     await page.keyboard.press("ArrowRight");
     assert.equal(await page.locator("#draftTab").getAttribute("aria-selected"), "true");
@@ -112,6 +240,9 @@ const { chromium } = require("playwright-core");
     assert.equal(preferences.noWriteOnLoad, true);
     assert.equal(preferences.writes.length, 1);
     assert.ok(Buffer.byteLength(preferences.writes[0]) <= 512);
+    assert.equal(JSON.parse(preferences.writes[0]).version, 2);
+    assert.equal(JSON.parse(preferences.writes[0]).projectWidth, 208);
+    assert.equal(JSON.parse(preferences.writes[0]).contextWidth, 470);
     assert.equal(JSON.parse(preferences.writes[0]).room, false);
     assert.equal(preferences.local, 0);
     console.log("workspace interactions passed");

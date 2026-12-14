@@ -20,6 +20,14 @@ const settings = JSON.stringify({
   size: 100,
   alpha: 100,
 });
+const legacy = JSON.parse(settings);
+delete legacy.projectHeight;
+const base = legacy;
+const settingsV2 = JSON.stringify({ ...base, version: 2, projectWidth: 224 });
+const settingsV2WithContext = JSON.stringify({
+  ...JSON.parse(settingsV2),
+  contextWidth: 486,
+});
 test("authenticated profile preferences persist without event and reject invalid data", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "layout-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -38,12 +46,23 @@ test("authenticated profile preferences persist without event and reject invalid
   const before = await app.execute({ op: "open" });
   assert.deepEqual(await app.execute({ op: "layout", settings }), { kind: "layout" });
   assert.deepEqual(await app.execute({ op: "open" }), before);
+  assert.deepEqual(await app.execute({ op: "layout", settings: settingsV2 }), { kind: "layout" });
+  assert.deepEqual(await app.execute({ op: "layout", settings: settingsV2WithContext }), {
+    kind: "layout",
+  });
+  const current = await app.execute({ op: "capabilities" });
+  assert.equal(current.kind, "capabilities");
+  assert.equal(current.settings, settingsV2WithContext);
   for (const value of [
     "no",
     "x".repeat(513),
     JSON.stringify({ ...JSON.parse(settings), unknown: true }),
     JSON.stringify({ ...JSON.parse(settings), room: false, draft: false }),
     JSON.stringify({ ...JSON.parse(settings), fraction: 100 }),
+    JSON.stringify({ ...JSON.parse(settings), projectWidth: 208 }),
+    JSON.stringify({ ...JSON.parse(settingsV2), projectWidth: 179 }),
+    JSON.stringify({ ...JSON.parse(settingsV2), contextWidth: 319 }),
+    JSON.stringify({ ...JSON.parse(settingsV2), contextWidth: 641 }),
   ]) {
     assert.deepEqual(await app.execute({ op: "layout", settings: value }), {
       kind: "error",
@@ -52,12 +71,12 @@ test("authenticated profile preferences persist without event and reject invalid
   }
   const caps = await app.execute({ op: "capabilities" });
   assert.equal(caps.kind, "capabilities");
-  assert.equal(caps.settings, settings);
+  assert.equal(caps.settings, settingsV2WithContext);
   await server.close();
   await app.close();
   const reopened = await openApp(dir);
   const saved = await reopened.execute({ op: "capabilities" });
   assert.equal(saved.kind, "capabilities");
-  assert.equal(saved.settings, settings);
+  assert.equal(saved.settings, settingsV2WithContext);
   await reopened.close();
 });

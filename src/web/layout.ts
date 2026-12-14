@@ -17,6 +17,7 @@ export function bindLayout(
     draftView = element<HTMLInputElement>("draftView");
   const projectSplit = element<HTMLButtonElement>("projectSplit"),
     split = element<HTMLButtonElement>("split");
+  const contextGrips = workspace.querySelectorAll<HTMLButtonElement>("[data-resize-context]");
   const theme = element<HTMLSelectElement>("theme"),
     face = element<HTMLSelectElement>("face"),
     size = element<HTMLInputElement>("size"),
@@ -27,11 +28,13 @@ export function bindLayout(
     draftMove = element<HTMLButtonElement>("draftMove"),
     roomFocus = element<HTMLButtonElement>("roomFocus"),
     draftFocus = element<HTMLButtonElement>("draftFocus");
-  let fraction = 0.66,
-    projectHeight = 98,
+  let fraction = 0.55,
+    projectWidth = 180,
+    contextWidth = 470,
     order: "room" | "draft" = "room",
     selected: "room" | "draft" = "room",
-    focused: "room" | "draft" | undefined;
+    focused: "room" | "draft" | undefined,
+    teamOpen = false;
 
   function restoreInitial(raw: string | undefined) {
     if (!raw || new TextEncoder().encode(raw).length > 512) return;
@@ -42,7 +45,7 @@ export function bindLayout(
       const number = (value: unknown, min: number, max: number) =>
         typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
       if (
-        x.version !== 1 ||
+        (x.version !== 1 && x.version !== 2) ||
         typeof x.project !== "boolean" ||
         typeof x.room !== "boolean" ||
         typeof x.draft !== "boolean" ||
@@ -50,7 +53,9 @@ export function bindLayout(
         (x.order !== "room" && x.order !== "draft") ||
         (x.selected !== "room" && x.selected !== "draft") ||
         !number(x.fraction, 0.35, 0.75) ||
-        !number(x.projectHeight, 52, 2000) ||
+        (x.version === 1 && !number(x.projectHeight, 52, 2000)) ||
+        (x.version === 2 && !number(x.projectWidth, 180, 300)) ||
+        (x.version === 2 && x.contextWidth !== undefined && !number(x.contextWidth, 320, 640)) ||
         !["system", "light", "dark"].includes(String(x.theme)) ||
         !["system-ui", "Georgia, serif"].includes(String(x.face)) ||
         !number(x.size, 100, 150) ||
@@ -63,7 +68,8 @@ export function bindLayout(
       order = x.order;
       selected = x.selected;
       fraction = x.fraction as number;
-      projectHeight = x.projectHeight as number;
+      projectWidth = x.version === 2 ? (x.projectWidth as number) : 208;
+      contextWidth = x.version === 2 && typeof x.contextWidth === "number" ? x.contextWidth : 470;
       theme.value = String(x.theme);
       face.value = String(x.face);
       size.value = String(x.size);
@@ -74,14 +80,15 @@ export function bindLayout(
   }
   function save() {
     const value = JSON.stringify({
-      version: 1,
+      version: 2,
       project: projectView.checked,
       room: roomView.checked,
       draft: draftView.checked,
       order,
       selected,
       fraction,
-      projectHeight,
+      projectWidth,
+      contextWidth,
       theme: theme.value,
       face: face.value,
       size: Number(size.value),
@@ -89,16 +96,49 @@ export function bindLayout(
     });
     if (new TextEncoder().encode(value).length <= 512) persist?.(value);
   }
+  projectView.checked = true;
+  roomView.checked = true;
+  draftView.checked = false;
+  const shortcuts = (["project", "room", "draft"] as const).map((name, index) => {
+    const control = [projectView, roomView, draftView][index] as HTMLInputElement;
+    const button = element<HTMLButtonElement>(
+      `toggle${name.charAt(0).toUpperCase()}${name.slice(1)}`,
+    );
+    button.onclick = () => {
+      if (name === "project" && innerWidth < 900) {
+        teamOpen = !teamOpen;
+        layout();
+        button.focus();
+        return;
+      }
+      control.click();
+      if (control.checked && name !== "project") selectPanel(name);
+      button.focus();
+    };
+    return { button, control };
+  });
   function layout() {
     const mobile = innerWidth <= 740,
+      compact = innerWidth < 900,
       both = roomView.checked && draftView.checked;
     if (!roomView.checked) selected = "draft";
     if (!draftView.checked) selected = "room";
-    project.hidden = !projectView.checked || !!focused;
+    project.hidden = !projectView.checked || !!focused || (compact && !teamOpen);
     room.hidden = !roomView.checked || focused === "draft";
     draft.hidden = !draftView.checked || focused === "room";
     roomView.disabled = !draftView.checked || !!focused;
     draftView.disabled = !roomView.checked || !!focused;
+    for (const { button, control } of shortcuts) {
+      button.disabled = control.disabled || (!!focused && control !== projectView);
+      button.setAttribute(
+        "aria-pressed",
+        String(
+          control === projectView
+            ? !project.hidden
+            : control.checked && !element(control.id.replace("View", "")).hidden,
+        ),
+      );
+    }
     roomClose.disabled = !draftView.checked || !!focused;
     draftClose.disabled = !roomView.checked || !!focused;
     roomMove.disabled = draftMove.disabled = !!focused;
@@ -122,26 +162,32 @@ export function bindLayout(
     roomTab.hidden = !roomView.checked;
     draftTab.hidden = !draftView.checked;
     tabs.hidden = !mobile || !both || !!focused;
-    const gap = innerWidth <= 1000 ? 0 : 16;
-    const height = Math.min(
-      Math.max(projectHeight, mobile ? 52 : 96),
-      Math.max(65, workspace.clientHeight - 300),
-    );
-    workspace.style.gridTemplateRows = `${project.hidden ? "" : `${height}px `}${tabs.hidden ? "" : "36px "}minmax(0,1fr)`;
-    workspace.style.gridTemplateColumns =
+    const gap = 0;
+    workspace.style.gridTemplateRows = `${tabs.hidden ? "" : "36px "}minmax(0,1fr)`;
+    workspace.style.setProperty("--context-width", `${contextWidth}px`);
+    const columns =
       mobile || !both || focused
         ? "minmax(0,1fr)"
         : order === "room"
           ? `minmax(300px,${fraction}fr) minmax(260px,${1 - fraction}fr)`
           : `minmax(260px,${1 - fraction}fr) minmax(300px,${fraction}fr)`;
-    projectSplit.hidden = project.hidden;
-    projectSplit.style.top = `${project.offsetTop + project.offsetHeight + gap / 2 - 7}px`;
-    projectSplit.style.left = `${workspace.clientWidth / 2 - 26}px`;
+    workspace.style.gridTemplateColumns =
+      compact || project.hidden ? columns : `${projectWidth}px ${columns}`;
+    workspace.classList.toggle("teamRailVisible", !compact && !project.hidden);
+    workspace.classList.toggle("teamDrawerOpen", compact && teamOpen && projectView.checked);
+    projectSplit.hidden = project.hidden || compact;
+    projectSplit.style.top = `${workspace.clientHeight / 2 - 26}px`;
+    projectSplit.style.left = `${project.offsetLeft + project.offsetWidth - 4}px`;
     split.hidden = mobile || !both || !!focused;
     const first = order === "room" ? room : draft;
-    split.style.left = `${first.offsetLeft + first.offsetWidth + gap / 2 - 7}px`;
+    split.style.left = `${first.offsetLeft + first.offsetWidth + gap / 2 - 4}px`;
     split.style.top = `${first.offsetTop + first.offsetHeight / 2 - 26}px`;
-    projectSplit.setAttribute("aria-label", `Resize project, ${Math.round(height)} pixels high`);
+    projectSplit.setAttribute("aria-label", `Resize team, ${Math.round(projectWidth)} pixels wide`);
+    for (const grip of contextGrips)
+      grip.setAttribute(
+        "aria-label",
+        `Resize context drawer, ${Math.round(contextWidth)} pixels wide`,
+      );
     split.setAttribute(
       "aria-label",
       `Resize conversation and output, ${Math.round(fraction * 100)} percent conversation`,
@@ -233,14 +279,10 @@ export function bindLayout(
   roomFocus.onclick = () => toggleFocus("room");
   draftFocus.onclick = () => toggleFocus("draft");
   for (const grip of [projectSplit, split]) {
-    const horizontal = grip === projectSplit;
+    const teamDivider = grip === projectSplit;
     let previous = 0;
     const move = (delta: number) => {
-      if (horizontal)
-        projectHeight = Math.max(
-          innerWidth <= 740 ? 52 : 96,
-          Math.min(2000, project.offsetHeight + delta),
-        );
+      if (teamDivider) projectWidth = Math.max(180, Math.min(300, projectWidth + delta));
       else
         fraction = Math.max(
           0.35,
@@ -253,20 +295,44 @@ export function bindLayout(
     };
     grip.onpointerdown = (event) => {
       grip.setPointerCapture(event.pointerId);
-      previous = horizontal ? event.clientY : event.clientX;
+      previous = event.clientX;
     };
     grip.onpointermove = (event) => {
       if (!grip.hasPointerCapture(event.pointerId)) return;
-      const current = horizontal ? event.clientY : event.clientX;
+      const current = event.clientX;
       move(current - previous);
       previous = current;
     };
     grip.onpointerup = () => save();
     grip.onkeydown = (event) => {
-      const keys = horizontal ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+      const keys = ["ArrowLeft", "ArrowRight"];
       if (!keys.includes(event.key)) return;
       event.preventDefault();
       move(event.key === keys[0] ? -16 : 16);
+      save();
+    };
+  }
+  for (const grip of contextGrips) {
+    let previousX = 0;
+    const move = (delta: number) => {
+      contextWidth = Math.max(320, Math.min(640, contextWidth + delta));
+      layout();
+    };
+    grip.onpointerdown = (event) => {
+      grip.setPointerCapture(event.pointerId);
+      previousX = event.clientX;
+    };
+    grip.onpointermove = (event) => {
+      if (!grip.hasPointerCapture(event.pointerId)) return;
+      const currentX = event.clientX;
+      move(previousX - currentX);
+      previousX = currentX;
+    };
+    grip.onpointerup = () => save();
+    grip.onkeydown = (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      move(event.key === "ArrowLeft" ? 16 : -16);
       save();
     };
   }
@@ -282,15 +348,18 @@ export function bindLayout(
     save();
   };
   element("restore").onclick = () => {
-    projectView.checked = roomView.checked = draftView.checked = true;
+    projectView.checked = roomView.checked = true;
+    draftView.checked = false;
     theme.value = "system";
     face.selectedIndex = 0;
     size.value = alpha.value = "100";
     fraction = 0.66;
-    projectHeight = 98;
+    projectWidth = 180;
+    contextWidth = 470;
     order = "room";
     selected = "room";
     focused = undefined;
+    teamOpen = false;
     applyOrder();
     customize();
     save();

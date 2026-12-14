@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { address } from "../agents/address.ts";
 import { type BehaviorPin, pin } from "../agents/index.ts";
+import { teamBrief } from "../agents/team.ts";
 import { compileContext } from "../context/compiler.ts";
 import { scriptInput } from "../context/script.ts";
 import { canInvite } from "../direction/index.ts";
@@ -25,6 +26,7 @@ export type Task = {
   sources?: string[];
   state: string;
   message?: string;
+  invited?: BehaviorPin["role"][];
   replyTo?: string;
   identity?: BehaviorPin;
   trigger?: string;
@@ -40,7 +42,7 @@ export type Internal =
   | { op: "settle"; id: string; result: { pairs: Pair[]; attempts: number; reason?: string } }
   | { op: "claim"; local?: boolean; model: string }
   | { op: "publish"; attempt: string; sequence: number; text: string }
-  | { op: "finish"; attempt: string; tokens?: number };
+  | { op: "finish"; attempt: string; tokens?: number; notDispatched?: true };
 export type Outcome =
   | { kind: "checkpoint" }
   | { kind: "comparison"; study: Candidate }
@@ -271,7 +273,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
         return { kind: "error", code: "denied" };
       const reply = req.replyTo ? replySource(db, scope, req.replyTo, !!req.independent) : null;
       if (req.replyTo && !reply) return { kind: "error", code: "denied" };
-      if (Buffer.byteLength(replyText(req.text, reply?.text)) > 32000)
+      if (Buffer.byteLength(replyText(req.text, reply?.text, reply?.author)) > 32000)
         return { kind: "error", code: "invalid" };
       const route = address(req.text, req.recipients, reply?.author);
       if (!route) return { kind: "error", code: "invalid" };
@@ -287,6 +289,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
           message,
           ...link,
           identity: selected(role),
+          invited: recipients,
           trigger,
           independent: req.independent ?? false,
           state: "queued",
@@ -300,6 +303,8 @@ export function turns(db: DatabaseSync, scope: Scope) {
             message,
             role,
             recipients,
+            independent: req.independent ?? false,
+            ...(req.revisionOf ? { revisionOf: req.revisionOf } : {}),
             trigger,
             ...link,
             ...(index === 0 ? { text: req.text } : {}),
@@ -455,10 +460,11 @@ export function turns(db: DatabaseSync, scope: Scope) {
       const reply =
         t.replyTo && !t.correction ? replySource(db, scope, t.replyTo, !!t.independent) : null;
       if (t.replyTo && !t.correction && !reply) throw new Error("Unavailable reply");
-      let text = replyText(source.payload, reply?.text);
+      let text = replyText(source.payload, reply?.text, reply?.author);
       const attempt = randomUUID();
       const identity = t.identity ?? selected("Writer");
-      const { role, brief } = identity;
+      const { role } = identity;
+      const brief = teamBrief(identity, t.invited ?? [role], !!t.independent);
       const memory = memoryView(db);
       const draft =
         !t.stage && !t.invitation && (role === "Writer" || role === "Editor")
@@ -589,7 +595,12 @@ export function turns(db: DatabaseSync, scope: Scope) {
     t.state =
       req.tokens === undefined
         ? "uncertain"
-        : (t.afterStop ?? (t.expires && Date.now() >= t.expires ? "stale" : "completed"));
+        : (t.afterStop ??
+          (req.notDispatched
+            ? "cancelled"
+            : t.expires && Date.now() >= t.expires
+              ? "stale"
+              : "completed"));
     if (t.state === "completed")
       for (const dependent of tasks) if (dependent.dependency === t.id) delete dependent.dependency;
     save(tasks);

@@ -7,7 +7,12 @@ function record(value: unknown): value is Record<string, unknown> {
 
 /** Transport only: callers must gate every dispatch and reserve quota durably. */
 class Rejected extends Error {}
-export function cloudTransport(vendor: "groq" | "cloudflare", env: NodeJS.ProcessEnv): Provider {
+export function cloudTransport(
+  vendor: "groq" | "cloudflare",
+  env: NodeJS.ProcessEnv,
+  selectedModel?: string,
+  request: typeof fetch = fetch,
+): Provider {
   if (vendor !== "groq" && vendor !== "cloudflare") throw new Error("Invalid provider");
   const key = vendor === "groq" ? env.GROQ_API_KEY : env.CLOUDFLARE_API_TOKEN;
   const account = env.CLOUDFLARE_ACCOUNT_ID;
@@ -22,7 +27,9 @@ export function cloudTransport(vendor: "groq" | "cloudflare", env: NodeJS.Proces
       ? "https://api.groq.com/openai/v1/chat/completions"
       : `https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1/chat/completions`;
   const model =
-    vendor === "groq" ? "openai/gpt-oss-20b" : "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
+    selectedModel ??
+    (vendor === "groq" ? "openai/gpt-oss-20b" : "@cf/meta/llama-3.1-8b-instruct-fp8-fast");
+  if (!/^[A-Za-z0-9@][A-Za-z0-9@/_.:-]{0,255}$/.test(model)) throw new Error("Invalid model");
   return {
     model,
     async *stream(input) {
@@ -35,12 +42,14 @@ export function cloudTransport(vendor: "groq" | "cloudflare", env: NodeJS.Proces
         throw new Error("Invalid generation input");
       try {
         input.signal.throwIfAborted();
-        const response = await fetch(url, {
+        const response = await request(url, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
           body: JSON.stringify({
             model,
-            ...(vendor === "groq" ? { include_reasoning: false, reasoning_effort: "low" } : {}),
+            ...(vendor === "groq" && model.startsWith("openai/gpt-oss-")
+              ? { include_reasoning: false, reasoning_effort: "low" }
+              : {}),
             stream: true,
             stream_options: { include_usage: true },
             max_tokens: 512,

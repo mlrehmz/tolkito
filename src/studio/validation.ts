@@ -67,29 +67,33 @@ function validLayout(settings: unknown): settings is string {
     return false;
   try {
     const value: unknown = JSON.parse(settings);
-    if (
-      !record(value) ||
-      !only(
-        value,
-        "version",
-        "project",
-        "room",
-        "draft",
-        "order",
-        "selected",
-        "fraction",
-        "projectHeight",
-        "theme",
-        "face",
-        "size",
-        "alpha",
-      )
-    )
-      return false;
+    if (!record(value)) return false;
+    const common = [
+      "version",
+      "project",
+      "room",
+      "draft",
+      "order",
+      "selected",
+      "fraction",
+      "theme",
+      "face",
+      "size",
+      "alpha",
+    ];
+    const layoutKeys =
+      value.version === 1
+        ? [...common, "projectHeight"]
+        : [
+            ...common,
+            "projectWidth",
+            ...(Object.hasOwn(value, "contextWidth") ? ["contextWidth"] : []),
+          ];
+    if (!only(value, ...layoutKeys)) return false;
     const number = (v: unknown, min: number, max: number) =>
       typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
     return (
-      value.version === 1 &&
+      (value.version === 1 || value.version === 2) &&
       typeof value.project === "boolean" &&
       typeof value.room === "boolean" &&
       typeof value.draft === "boolean" &&
@@ -99,7 +103,12 @@ function validLayout(settings: unknown): settings is string {
       typeof value.selected === "string" &&
       ["room", "draft"].includes(value.selected) &&
       number(value.fraction, 0.35, 0.75) &&
-      number(value.projectHeight, 52, 2000) &&
+      (value.version === 1
+        ? number(value.projectHeight, 52, 2000)
+        : number(value.projectWidth, 180, 300)) &&
+      (value.version !== 2 ||
+        value.contextWidth === undefined ||
+        number(value.contextWidth, 320, 640)) &&
       typeof value.theme === "string" &&
       ["system", "light", "dark"].includes(value.theme) &&
       typeof value.face === "string" &&
@@ -237,6 +246,7 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
         "dependsOn",
         "recipients",
         "replyTo",
+        "revisionOf",
         "independent",
       ) &&
       (input.recipients === undefined ||
@@ -244,6 +254,7 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
           input.recipients.length > 0 &&
           input.recipients.length <= 5 &&
           input.recipients.every(isRole))) &&
+      (input.revisionOf === undefined || identifier(input.revisionOf)) &&
       (input.replyTo === undefined || identifier(input.replyTo)) &&
       (input.independent === undefined || typeof input.independent === "boolean") &&
       (input.dependsOn === undefined || identifier(input.dependsOn))
@@ -255,6 +266,7 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
         expected,
         text,
         ...(input.recipients ? { recipients: [...input.recipients] } : {}),
+        ...(input.revisionOf ? { revisionOf: input.revisionOf } : {}),
         ...(input.replyTo ? { replyTo: input.replyTo } : {}),
         ...(input.independent === undefined ? {} : { independent: input.independent }),
         ...(input.dependsOn ? { dependsOn: input.dependsOn } : {}),
@@ -268,13 +280,21 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
   }
   if (
     op === "post" &&
-    only(input, "op", "scope", "id", "expected", "text") &&
+    only(input, "op", "scope", "id", "expected", "text", "revisionOf") &&
+    (input.revisionOf === undefined || identifier(input.revisionOf)) &&
     typeof text === "string" &&
     Buffer.byteLength(text) <= 32768 &&
     !text.includes("\0") &&
     Buffer.from(text).toString() === text &&
     text.trim() !== ""
   )
-    return { op, id, expected, text, scope: target };
+    return {
+      op,
+      id,
+      expected,
+      text,
+      scope: target,
+      ...(input.revisionOf ? { revisionOf: input.revisionOf } : {}),
+    };
   return null;
 }

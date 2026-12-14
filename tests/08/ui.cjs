@@ -31,6 +31,7 @@ const { chromium } = require("playwright-core");
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
+    page.on("pageerror", (error) => console.error(error.message));
     await context.route("**/*", (route) =>
       new URL(route.request().url()).origin === service.origin ? route.continue() : route.abort(),
     );
@@ -38,20 +39,39 @@ const { chromium } = require("playwright-core");
     await page.getByLabel("Access code").fill(service.bootstrap);
     await page.getByRole("button", { name: "Open room", exact: true }).click();
     await page.locator("#workspace").waitFor({ state: "visible" });
+    await page.locator("#toggleDraft").click();
     assert.equal(await page.locator("#script").count(), 1, "Script controls are present");
+    assert.equal(
+      await page.locator("#scriptEmpty").isVisible(),
+      true,
+      "An unfinished direction explains how to start a script",
+    );
+    assert.equal(
+      await page.locator("#scriptForm").isHidden(),
+      true,
+      "Script fields stay out of the way until direction is agreed",
+    );
     await page.locator("#directionToggle").click();
     await page.getByLabel("Intent", { exact: true }).fill("A 45 second coffee story");
+    await page.locator(".advanced-limit summary").click();
     await page.getByLabel("Generation limit").fill("16");
     await page.getByRole("button", { name: "Use brief", exact: true }).click();
-    await page.getByText("Confirm brief", { exact: true }).waitFor();
+    await page.locator("#pendingLabel").getByText("Confirm brief", { exact: true }).waitFor();
     await page.locator("#acceptDecision").click();
-    await page.getByText("Choose direction", { exact: true }).waitFor();
+    await page.locator("#pendingLabel").getByText("Choose direction", { exact: true }).waitFor();
     await page.locator("#acceptDecision").click();
-    await page.getByText("Approve decision", { exact: true }).waitFor();
+    await page.locator("#pendingLabel").getByText("Approve decision", { exact: true }).waitFor();
     await page.locator("#acceptDecision").click();
     await page.waitForFunction(() =>
       document.querySelector("#directionStatus").textContent.startsWith("Decided"),
     );
+    assert.equal(await page.locator("#scriptEmpty").isHidden(), true);
+    assert.equal(
+      await page.locator("#scriptForm").isVisible(),
+      true,
+      "An agreed direction reveals the first script editor",
+    );
+    await page.locator('[data-close-context="directionBody"]').click();
     const lines = {
       hook: "  Écoute, un café ?\n",
       body: "مرحبا بكم\nDarija et français: très bien.",
@@ -76,6 +96,7 @@ const { chromium } = require("playwright-core");
     second.setDefaultTimeout(5000);
     await second.goto(service.origin);
     await second.locator("#workspace").waitFor({ state: "visible" });
+    if (await second.locator("#draft").isHidden()) await second.locator("#toggleDraft").click();
     await second.waitForFunction(() => document.querySelector("#script").dataset.head === "1");
     assert.equal(await second.locator("#scriptHook").inputValue(), lines.hook);
     const head = async (revision, tab = page) => {
@@ -124,7 +145,55 @@ const { chromium } = require("playwright-core");
         (event) => event.type === "completed" && event.role === role,
       );
     };
+    const pendingBody = "My unsaved body · نص لم يُحفظ";
+    await page.locator("#scriptBody").fill(pendingBody);
     await save("hook", "Écoute, café noir ?", "Make the opening direct", 2);
+    assert.equal(
+      await page.locator("#scriptBody").inputValue(),
+      pendingBody,
+      "Saving Hook preserves an unsaved Body",
+    );
+    assert.match(
+      await page.locator("#scriptState").innerText(),
+      /Unsaved.*Body/,
+      "The save status names the section that still needs saving",
+    );
+    assert.match(
+      await page.locator("#scriptNotice").innerText(),
+      /Hook saved.*Body.*unsaved/i,
+      "The receipt does not claim every section was saved",
+    );
+    assert.equal(
+      await page.locator("#scriptApprove").isDisabled(),
+      true,
+      "A saved Hook cannot approve the remaining unsaved Body",
+    );
+    await page.locator("#scriptBase").selectOption("2");
+    let loadWarning = "";
+    page.once("dialog", async (dialog) => {
+      loadWarning = dialog.message();
+      await dialog.dismiss();
+    });
+    await page.locator("#scriptLoad").click();
+    assert.match(loadWarning, /unsaved/i);
+    assert.equal(
+      await page.locator("#scriptBody").inputValue(),
+      pendingBody,
+      "Declining revision load keeps the creator's unsaved text",
+    );
+    assert.equal(await page.locator("#scriptApprove").isDisabled(), true);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.locator("#scriptLoad").click();
+    assert.equal(
+      await page.locator("#scriptBody").inputValue(),
+      lines.body,
+      "Confirming revision load replaces local changes with saved text",
+    );
+    assert.equal(
+      await page.locator("#scriptApprove").isDisabled(),
+      false,
+      "Loading the current saved revision clears all dirty section flags",
+    );
     await save("ending", "Merci, à bientôt !", "Keep a formal ending", 3);
     await save("body", lines.body, "Confirm the bilingual pacing", 4);
     await head(4, second);
@@ -362,6 +431,7 @@ const { chromium } = require("playwright-core");
     assert(p95(timings.input) < 100, `Input p95 ${p95(timings.input)} ms`);
     assert(p95(timings.inspector) < 150, `Diff p95 ${p95(timings.inspector)} ms`);
     await page.locator("#scriptBase").selectOption("9");
+    page.once("dialog", (dialog) => dialog.accept());
     await page.locator("#scriptLoad").click();
     await page.locator("#scriptBase").selectOption("4");
     await page.locator("#scriptLoad").click();
@@ -380,6 +450,9 @@ const { chromium } = require("playwright-core");
     await recovered.goto(service.origin);
     await recovered.getByLabel("Access code").fill(service.bootstrap);
     await recovered.getByRole("button", { name: "Open room", exact: true }).click();
+    await recovered.locator("#workspace").waitFor({ state: "visible" });
+    if (await recovered.locator("#draft").isHidden())
+      await recovered.locator("#toggleDraft").click();
     await head(9, recovered);
     assert.equal(
       await recovered.locator("#scriptEnding").inputValue(),
@@ -440,6 +513,8 @@ const { chromium } = require("playwright-core");
     await image.goto(service.origin);
     await image.getByLabel("Access code").fill(service.bootstrap);
     await image.getByRole("button", { name: "Open room", exact: true }).click();
+    await image.locator("#workspace").waitFor({ state: "visible" });
+    if (await image.locator("#draft").isHidden()) await image.locator("#toggleDraft").click();
     await head(9, image);
     assert.equal(await image.locator("#composer").isHidden(), true);
     for (const id of [
@@ -487,7 +562,7 @@ const { chromium } = require("playwright-core");
     );
     const report = {
       passed:
-        "08 interview, two-tab F3, attributed review, restore, failed save, preserved UI, restart and read-only recovery approved bilingual export",
+        "08 direction-gated editor, section save with remaining dirty text, protected revision load, two-tab F3, attributed review, restore, failed save, preserved UI, restart and read-only recovery approved bilingual export",
       dispatches: calls.length,
       viewport: { desktop: [1280, 900], mobile: [390, 844] },
       samples: 20,

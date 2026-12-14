@@ -7,6 +7,6 @@ const packages: { files: { path: string }[] }[] = JSON.parse(
 );
 assert.deepEqual(
   packages.map((pkg) => pkg.files.map((file) => file.path).sort()),
-  [["README.md", "package.json"]],
+  [["LICENSE", "README.md", "package.json"]],
 );
-console.log("Package contains only the overview and manifest.");
+console.log("Package contains only the license, overview and manifest.");

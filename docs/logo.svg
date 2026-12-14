@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-labelledby="title">
+  <title id="title">Tolkito</title>
+  <path fill="#172337" d="M23 5h50a18 18 0 0 1 18 18v39a18 18 0 0 1-18 18H47L24 92V80h-1A18 18 0 0 1 5 62V23A18 18 0 0 1 23 5Z"/>
+  <path fill="#fff" d="M23 24h40v10H48v16q0 7 7 7h3v10h-5q-16 0-16-16V34H23Z"/>
+  <circle cx="71" cy="61" r="6" fill="#63DDC5"/>
+</svg>

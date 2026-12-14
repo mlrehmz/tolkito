@@ -40,14 +40,16 @@ export function scriptControls(
   const generations = new Map<string, number>();
   const sources = new Map<string, { role: string; base: number }>();
   const head = () => view.history.at(-1);
-  const dirty = () => sections.some((key) => fields[key].value !== baseline[key]);
+  const title = (key: Section) => key.charAt(0).toUpperCase() + key.slice(1);
+  const dirtySections = () => sections.filter((key) => fields[key].value !== baseline[key]);
+  const dirty = () => dirtySections().length > 0;
   function describe() {
     const latest = head();
     root.dataset.head = String(latest?.id ?? 0);
     state.textContent = busy
       ? "Saving · awaiting committed revision"
       : dirty()
-        ? `Unsaved local changes${latest && editBase !== latest.id ? ` · based on revision ${editBase}; current ${latest.id}` : ""}`
+        ? `Unsaved local changes · ${dirtySections().map(title).join(", ")}${latest && editBase !== latest.id ? ` · based on revision ${editBase}; current ${latest.id}` : ""}`
         : latest
           ? editBase !== latest.id
             ? `Loaded revision ${editBase} · current saved revision ${latest.id}`
@@ -63,11 +65,16 @@ export function scriptControls(
   function available(value: boolean, canExport = value) {
     enabled = value;
     readable = canExport;
+    const ready = !!decision || !!head();
+    node("scriptEmpty").hidden = ready;
+    node("scriptForm").hidden = !ready;
     for (const control of root.querySelectorAll<
       HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     >("button, input, textarea, select")) {
       control.disabled = !value;
     }
+    node("historyTools").hidden = !head();
+    node("scriptCreate").hidden = !!head();
     node<HTMLButtonElement>("scriptCreate").disabled = !value || !!head() || !decision;
     for (const id of ["scriptSave", "scriptRestore", "scriptLoad"])
       node<HTMLButtonElement>(id).disabled = !value || !head();
@@ -105,6 +112,15 @@ export function scriptControls(
   function load() {
     const selected = view.history.find((revision) => revision.id === Number(base.value));
     if (!selected) return;
+    if (
+      dirty() &&
+      !window.confirm(
+        `Replace unsaved changes in ${dirtySections().map(title).join(", ")} with saved revision ${selected.id}? Your local changes will be lost.`,
+      )
+    ) {
+      notice.textContent = "Load cancelled · unsaved local changes retained.";
+      return;
+    }
     for (const key of sections) fields[key].value = selected.lines[key];
     baseline = { ...selected.lines };
     editBase = selected.id;
@@ -307,7 +323,7 @@ export function scriptControls(
       (event.type === "direction" && event.direction?.status === "Decided")
     ) {
       decision = event.event;
-      node("scriptDecision").textContent = `Room decision source · ${decision}`;
+      node("scriptDecision").textContent = `Direction agreed · write your first revision`;
     }
     if (event.task && event.generation) {
       const generationBase = event.generation.scriptBase;
@@ -360,9 +376,11 @@ export function scriptControls(
         }
         if (!wasDirty || own) editBase = latest.id;
         if (own) {
+          const savedSection = localAction?.kind === "edit" ? localAction.section : undefined;
           busy = false;
           localAction = undefined;
-          notice.textContent = `Saved revision ${latest.id} · source and rationale retained.`;
+          const remaining = dirtySections();
+          notice.textContent = `${savedSection ? `${title(savedSection)} saved` : "Saved"} · revision ${latest.id} · ${remaining.length ? `${remaining.map(title).join(", ")} still unsaved.` : "source and rationale retained."}`;
         }
       }
     }
@@ -372,6 +390,7 @@ export function scriptControls(
   available(false);
   return {
     available,
+    dirty,
     observe,
     settled(saved: boolean) {
       busy = false;

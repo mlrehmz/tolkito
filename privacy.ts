@@ -3,6 +3,7 @@
 /** Fail-closed checks for content currently present in the Git index. */
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 type FindingCategory =
@@ -205,6 +206,15 @@ function inspectIndex(root: string, entries: readonly IndexedEntry[]): Finding[]
     } catch {
       throw new Error("Unable to read an indexed blob for privacy inspection");
     }
+    // Only the inspected synthetic capture from tests/04/readme.cjs is permitted.
+    // Any change to the image requires fresh visual and metadata review.
+    if (
+      indexedPath === "docs/images/workspace.png" &&
+      entry.mode === "100644" &&
+      createHash("sha256").update(bytes).digest("hex") ===
+        "d3184248526eba47fe628dc5547de232de60b13132ee66b23776bbc095bf747d"
+    )
+      continue;
     const text = decodeText(bytes, decoder);
     if (text === undefined) {
       findings.push({ path: entry.path, category: "binary" });

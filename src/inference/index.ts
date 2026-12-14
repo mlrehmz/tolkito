@@ -1,4 +1,8 @@
 import { visibleContent } from "./visible.ts";
+/** The adapter proves this attempt never entered its external transport. */
+export class NotDispatchedError extends Error {
+  override name = "NotDispatchedError";
+}
 /** A provider never owns scheduling or releases an execution slot. */
 export type Provider = {
   local?: boolean;

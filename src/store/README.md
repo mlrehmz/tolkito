@@ -2,9 +2,9 @@
 
 ## Responsibility and interface
 
-Layer 03 owns a single private local profile. `openStore(directory)` returns `execute(request)` and `close()`. The app validates the shared studio requests before entry. A dedicated worker owns all synchronous SQLite calls, including the ownership lease, queries and online backup. No production code imports a lab engine.
+Layer 03 owns a single private local profile. `openStore(directory)` returns `execute(request)` and `close()`. The app validates the shared studio requests before entry. A dedicated worker owns the room database, including the ownership lease, queries and online backup. No production code imports a lab engine.
 
-Wire operations are `open`, `post`, `read`, `preview`, `delete` and `backup`. `open` returns the one project, initial timeline, room, thread and current commit cursor. `post` atomically records a creator message, ordered event and command receipt. `read` returns ascending visible messages with the snapshot cursor, optionally before an exclusive message cursor. Pages are bounded by the studio validator. `preview` reports the current accessible message copy. `delete` requires confirmation and the expected room revision. `backup` requires a new absolute destination; an existing destination is a conflict.
+The initial persistence operations are `open`, `post`, `read`, `preview`, `delete` and `backup`. `open` returns the one project, initial timeline, room, thread and current commit cursor. `post` atomically records a creator message, ordered event and command receipt. `read` returns ascending visible messages with the snapshot cursor, optionally before an exclusive message cursor. Pages are bounded by the studio validator. `preview` reports the current accessible message copy. `delete` requires confirmation and the expected room revision. `backup` requires a new absolute destination; an existing destination is a conflict.
 
 ## Ownership and durability
 
@@ -26,7 +26,7 @@ Preview counts the active message and warns about possible backup retention. Del
 
 `npm run test:layer -- 03` covers restart, concurrent idempotency, stale and foreign scope rejection, stable paging, exclusive ownership, a real process kill before COMMIT, injected SQLITE_FULL, backup restoration, live deletion propagation and refusal of incompatible schemas or missing/replaced restore sources. Fault injection lives only in disposable subprocess test preloads, never in application options or HTTP requests. The tests assert outcomes through `openApp`; direct fixture SQL only constructs incompatible schemas.
 
-Run `npm run check`, `npm test` and `npm run build`. Scope, sequence, receipt or deletion changes require app/studio/policy/transport replay regression checks. Schema changes require restart, incompatible-upgrade and separate-restore checks. Execution must honor the stored recovery hold when introduced. No inference, dispatch queue or frontend belongs here.
+Run `npm run check`, `npm test` and `npm run build`. Scope, sequence, receipt or deletion changes require app/studio/policy/transport replay regression checks. Schema changes require restart, incompatible-upgrade and separate-restore checks. Execution must honor the stored recovery hold. No inference, dispatch queue or frontend belongs here.
 
 Layer 04 integration with [execution](../execution/README.md) and [web](../web/README.md) requires scoped feed authorization, bounded replay and interruption checks in [04](../../tests/04/README.md).
 

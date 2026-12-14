@@ -1,0 +1,58 @@
+Tolkito Learning and Contribution License
+Version 1.0
+
+Copyright (c) 2026 Tolkito contributors. All rights reserved except as granted below.
+
+1. Scope
+
+This license covers the original Tolkito software, documentation and project
+assets distributed with this license, including modified copies (the Work).
+Each copyright holder grants rights only to the material they control.
+Third-party components remain subject to their own licenses.
+
+2. Free use
+
+You may read, copy, install, run, test and modify the Work without charge
+solely to learn how it works, practice with it in a non-production setting,
+or prepare, submit and review contributions to Tolkito.
+
+For those purposes you may fork the repository and share patches and
+modified copies through the project's contribution process. Keep this
+license and the copyright notices with those copies, identify your changes
+and do not grant recipients broader rights than you have. Respect the
+repository's access restrictions. This license does not authorize disclosure
+of private materials.
+
+3. Production requires a separate paid license
+
+You must obtain a separate written, paid license from the applicable rights
+holders or their authorized licensing representative before any production
+use of the Work or a modified version.
+
+Production use means using the Work for actual operations, services or
+deliverables beyond the learning and contribution activities in section 2.
+Examples include running an internal writing workflow, making scripts for
+publication or clients, hosting the Work for end users, and integrating it
+into a deployed product. This applies even if you run it locally, do not
+charge users, or operate as a nonprofit.
+
+This free license does not permit resale, sublicensing, general redistribution
+or other uses outside section 2. Paying a model provider or hosting service
+does not grant a Tolkito production license.
+
+4. Contributions and content
+
+You retain ownership of your original contributions. This license does not
+transfer ownership of your inputs or outputs to Tolkito. Use of external
+models, services and third-party content may be subject to separate terms.
+
+5. Termination and disclaimer
+
+Your permissions under this license end if you violate its terms. Nothing
+here limits rights that applicable law does not allow the parties to restrict.
+
+To the extent permitted by applicable law, the Work is provided as is,
+without warranties of any kind, including merchantability, fitness for a
+particular purpose and noninfringement. To the same extent, the rights
+holders and contributors are not liable for claims, damages or other
+liability arising from the Work or its use.

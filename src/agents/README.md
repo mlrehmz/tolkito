@@ -37,3 +37,7 @@ Layer 07 · See [context](../context/README.md) for scoped evidence, revision ch
 Layer 09 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
 
 Layer 10 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
+
+## Team context
+
+The system brief names the five roles and their responsibilities. The claim step supplements pre-roster pins without rewriting historical events, identifies co-invitees and flags independent work. A quoted reply names the source author. Knowing the roster grants no access to another agent’s history, and does not dispatch extra turns.

@@ -43,23 +43,31 @@ const { chromium } = require("playwright-core");
     await page.getByLabel("Access code").fill(service.bootstrap);
     await page.getByRole("button", { name: "Open room", exact: true }).click();
     await page.locator("#workspace").waitFor({ state: "visible" });
-    await page.getByText("Studio direction", { exact: true }).click();
+    await page.locator("#directionToggle").click();
     assert.equal(await page.getByLabel("Format").inputValue(), "Shorts");
     assert.equal(await page.getByLabel("Collaboration mode").isDisabled(), true);
     await page.getByLabel("Intent", { exact: true }).fill("Make a surprising gardening short");
+    await page.locator(".advanced-limit summary").click();
     await page.getByLabel("Generation limit").fill("12");
     await page.getByRole("button", { name: "Use brief", exact: true }).click();
-    await page.getByText("Confirm brief", { exact: true }).waitFor();
+    await page.locator("#pendingDecision").getByText("Confirm brief", { exact: true }).waitFor();
     assert.equal(
       await page.getByRole("button", { name: "Ask Director for plan", exact: true }).isVisible(),
       true,
     );
-    await page.getByText("Studio direction", { exact: true }).click();
+    await page.locator("#directionToggle").click();
     assert.equal(await page.getByLabel("Format").isVisible(), false);
+    assert.equal(
+      await page.getByRole("button", { name: "Accept", exact: true }).isVisible(),
+      false,
+    );
+    assert.equal(await page.locator("#decisionAlert").isVisible(), true);
+    assert.match(await page.locator("#decisionSummary").innerText(), /Confirm brief/);
+    await page.locator("#reviewDecision").click();
     assert.equal(await page.getByRole("button", { name: "Accept", exact: true }).isVisible(), true);
     await page.getByRole("button", { name: "Preview", exact: true }).click();
     assert.match(await page.locator("#decisionPreview").innerText(), /gardening/);
-    await page.getByText("Studio direction", { exact: true }).click();
+    assert.equal(await page.locator("#directionBody").isVisible(), true);
     assert.equal(await page.getByLabel("Generation limit").isDisabled(), true);
     await page.getByRole("button", { name: "Plan & manual controls", exact: true }).click();
     assert.equal(
@@ -88,15 +96,15 @@ const { chromium } = require("playwright-core");
       /manual assignment or template/,
     );
     await page.getByRole("button", { name: "Use Shorts template", exact: true }).click();
-    await page.getByText("Confirm brief", { exact: true }).waitFor();
+    await page.locator("#pendingDecision").getByText("Confirm brief", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Ask Director for plan", exact: true }).click();
-    await page.getByText("Approve planning", { exact: true }).waitFor();
+    await page.locator("#pendingDecision").getByText("Approve planning", { exact: true }).waitFor();
     assert.equal(calls.length, 0, "Planning waits for explicit approval");
     await page.getByRole("button", { name: "Reject", exact: true }).click();
     await page.getByRole("button", { name: "Use Shorts template", exact: true }).click();
-    await page.getByText("Confirm brief", { exact: true }).waitFor();
+    await page.locator("#pendingDecision").getByText("Confirm brief", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Accept", exact: true }).click();
-    await page.getByText("Choose direction", { exact: true }).waitFor();
+    await page.locator("#pendingDecision").getByText("Choose direction", { exact: true }).waitFor();
     assert.equal(
       calls.length,
       2,
@@ -107,11 +115,13 @@ const { chromium } = require("playwright-core");
       await page.locator(".studio-message").first().innerText(),
       /Studio → Writer[\s\S]*Scheduled · writer/,
     );
+    await page.locator('[data-close-context="directionBody"]').click();
     await page.locator("article[data-task] details").first().locator("summary").click();
     assert.match(
       await page.locator("article[data-task] details pre").first().innerText(),
       /gardening/,
     );
+    await page.locator("#reviewDecision").click();
     assert.equal(
       await page
         .getByRole("button", { name: "Investigate writer · Writer", exact: true })
@@ -133,7 +143,13 @@ const { chromium } = require("playwright-core");
     await page.waitForFunction(() =>
       document.querySelector("#directionStatus").textContent.includes("Discussion requested"),
     );
-    assert.equal(await page.getByText("Choose direction", { exact: true }).isVisible(), true);
+    assert.equal(
+      await page
+        .locator("#pendingDecision")
+        .getByText("Choose direction", { exact: true })
+        .isVisible(),
+      true,
+    );
     await page.getByLabel("Intent", { exact: true }).fill("An unsent refinement");
     await page.getByLabel("Collaboration mode").selectOption("supervised");
     await page.waitForFunction(
@@ -147,7 +163,7 @@ const { chromium } = require("playwright-core");
     await page.waitForFunction(
       () => document.querySelector("#studioDirection").dataset.mode === "collaborative",
     );
-    await page.getByText("Choose direction", { exact: true }).waitFor();
+    await page.locator("#pendingDecision").getByText("Choose direction", { exact: true }).waitFor();
     await page.getByLabel("Participant", { exact: true }).selectOption("Editor");
     await page.getByLabel("Contribution", { exact: true }).selectOption("subscribe");
     assert.equal(
@@ -179,7 +195,7 @@ const { chromium } = require("playwright-core");
       .filter({ hasText: "The audience effect remains unresolved" })
       .waitFor();
     await page.getByRole("button", { name: "Accept", exact: true }).click();
-    await page.getByText("Approve decision", { exact: true }).waitFor();
+    await page.locator("#pendingDecision").getByText("Approve decision", { exact: true }).waitFor();
     assert.equal(calls.length, 10, "Seven debate stages and three bounded participation tasks");
     await page.getByRole("button", { name: "Preview", exact: true }).click();
     assert.match(await page.locator("#decisionPreview").innerText(), /Creative proposal/);
@@ -197,7 +213,7 @@ const { chromium } = require("playwright-core");
       .filter({ hasText: "Use the first direction and keep the dissent" })
       .waitFor();
     await page.getByRole("button", { name: "Skip interview · use defaults", exact: true }).click();
-    await page.getByText("Confirm brief", { exact: true }).waitFor();
+    await page.locator("#pendingDecision").getByText("Confirm brief", { exact: true }).waitFor();
     assert.equal(
       await page.getByLabel("Intent", { exact: true }).inputValue(),
       "Create an engaging original short",
@@ -208,15 +224,23 @@ const { chromium } = require("playwright-core");
       document.querySelector("#directionStatus").textContent.startsWith("Rejected"),
     );
     await page.getByRole("button", { name: "Use Shorts template", exact: true }).click();
-    await page.getByText("Confirm brief", { exact: true }).waitFor();
+    await page.locator("#pendingDecision").getByText("Confirm brief", { exact: true }).waitFor();
     holdNext = true;
     await page.getByRole("button", { name: "Accept", exact: true }).click();
-    const studioAttempt = page.locator("article[data-task]").last();
-    await studioAttempt.locator(".turn-state").filter({ hasText: "Generating" }).waitFor();
+    const runningAttempt = page
+      .locator("article[data-task]")
+      .filter({
+        has: page.locator(".turn-state").filter({ hasText: "Generating" }),
+      })
+      .last();
+    await runningAttempt.waitFor();
+    const attemptId = await runningAttempt.getAttribute("data-task");
+    const studioAttempt = page.locator(`article[data-task="${attemptId}"]`);
     assert.equal(
       await studioAttempt.getByRole("button", { name: "Redirect", exact: true }).count(),
       0,
     );
+    await page.locator('[data-close-context="directionBody"]').click();
     await studioAttempt.getByRole("button", { name: "Pause", exact: true }).click();
     releaseHeld();
     await studioAttempt.locator(".turn-state").filter({ hasText: "Paused" }).waitFor();

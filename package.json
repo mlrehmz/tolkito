@@ -2,6 +2,7 @@
   "name": "tolkito",
   "version": "0.0.0",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "files": [
     "README.md"
@@ -13,13 +14,18 @@
     "test:layer": "node --experimental-strip-types run-tests.ts --layer",
     "privacy": "node --experimental-strip-types privacy.ts && node --experimental-strip-types package-check.ts",
     "check:comparison": "tsc -p labs/durability/comparison && tsc -p labs/durability/comparison --exactOptionalPropertyTypes --skipLibCheck",
-    "test:ui": "npm run build && node tests/04/ui.cjs && node tests/05/ui.cjs && node tests/06/ui.cjs && node tests/07/ui.cjs && node tests/08/ui.cjs && node tests/09/ui.cjs && node tests/10/ui.cjs && node tests/04/workspace.cjs",
-    "start": "node dist/app/start.js"
+    "test:ui": "npm run build && node tests/04/ui.cjs && node tests/05/ui.cjs && node tests/06/ui.cjs && node tests/07/ui.cjs && node tests/08/ui.cjs && node tests/09/ui.cjs && node tests/10/ui.cjs && node tests/04/workspace.cjs && node tests/05/mentions.ui.cjs && node tests/04/intent.cjs && node tests/04/transfer.ui.cjs && node tests/04/desktop.cjs && node tests/04/session-ui.cjs",
+    "start": "node dist/app/start.js",
+    "desktop": "TOLKITO_DESKTOP=1 TOLKITO_KEYRING=1 node dist/app/start.js"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@types/node": "22.20.8",
-    "playwright-core": "1.65.2",
+    "esbuild": "0.28.2",
+    "marked": "18.4.1",
     "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.2"
   }
 }

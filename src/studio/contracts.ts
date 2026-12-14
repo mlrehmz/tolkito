@@ -41,6 +41,7 @@ export type Request =
   | ({ op: "resumeRoom" } & Command)
   | ({
       op: "send";
+      revisionOf?: string;
       text: string;
       dependsOn?: string;
       recipients?: Role[];
@@ -49,7 +50,7 @@ export type Request =
     } & Command)
   | ({ op: "stop" | "pause" | "cancel" | "resume" | "confirm"; task: string } & Command)
   | ({ op: "steer"; task: string; text: string } & Command)
-  | ({ op: "post"; text: string } & Command)
+  | ({ op: "post"; text: string; revisionOf?: string } & Command)
   | ({ op: "delete"; event: string; confirm: true } & Command)
   | { op: "preview"; scope: Scope; event: string }
   | { op: "read"; scope: Scope; before?: number; limit?: number }
@@ -85,6 +86,8 @@ export type FeedEvent = {
   tokens?: number;
   generation?: Generation;
   sender?: string;
+  revisionOf?: string;
+  independent?: boolean;
   recipients?: Role[];
   role?: Role;
   replyTo?: string;
