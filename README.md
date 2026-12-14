@@ -12,6 +12,7 @@
 </p>
 <p align="center">
   <a href="docs/GETTING_STARTED.md">Getting started</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="#the-writing-room">Writing room</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#verification">Verification</a>
@@ -27,7 +28,7 @@ Tolkito helps you turn a rough idea into a script you can record. Work with five
 
 Tolkito is **source-available**. You can use it for free to learn and contribute. **Production use requires a separate paid license**, including internal workflows, client projects and scripts for publication. This applies even when you run Tolkito locally or provide a service free of charge.
 
-Read the [Learning and Contribution License](LICENSE). For production licensing, contact the [repository owner](https://github.com/mlrehmz).
+Read the [Learning and Contribution License](LICENSE). The repository owner can license only rights they control. If a version includes outside contributions, production use also requires written paid permission from each applicable rights holder. See the [contribution policy](CONTRIBUTING.md).
 
 ## Quick start
 
