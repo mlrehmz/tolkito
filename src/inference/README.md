@@ -80,3 +80,10 @@ Groq and Cloudflare share the transport adapter. Catalog listing and successful 
 Production startup dispatches automatically within configured allowances. An injected approval callback can opt into one-use review for custom integrations. A typed pretransport refusal settles as not dispatched, while a transport error retains unknown termination.
 
 [environment.ts](../app/environment.ts) optionally reads named Tolkito credentials from the operating-system keyring; explicit environment values take precedence. Desktop browser processes receive a narrow environment allowlist excluding provider keys. No provider calls occur at startup or while reading local status.
+
+The model settings view reports confirmed total tokens summed from this profile's
+hosted request records. The count includes prompt and output tokens supplied by
+the provider or manually reconciled for an interrupted request. Unknown requests
+remain separate. The sum is not account-wide quota, cost, or local-model usage.
+The context inspector's conservative budget is measured in UTF-8 bytes, not a
+model tokenizer's count.

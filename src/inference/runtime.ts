@@ -31,6 +31,8 @@ export type InferenceView = {
     freeOnly: boolean;
     requestLimit: number;
     used: number;
+    confirmedTokens: number;
+    unknownRequests: number;
     pending?: { attempt: string; model: string };
   };
   error?: string;
@@ -196,7 +198,11 @@ export function openInference(dir: string, options: RuntimeOptions): InferenceRu
     return undefined;
   }
   function usage() {
-    const count = db.prepare("SELECT count(*) AS used FROM requests").get();
+    const count = db
+      .prepare(
+        "SELECT count(*) AS used, coalesce(sum(tokens), 0) AS confirmed, count(*) - count(tokens) AS unknown FROM requests",
+      )
+      .get();
     const pending = db
       .prepare("SELECT attempt, model FROM requests WHERE tokens IS NULL LIMIT 1")
       .get();
@@ -211,6 +217,8 @@ export function openInference(dir: string, options: RuntimeOptions): InferenceRu
       freeOnly,
       requestLimit,
       used: Number(count?.used ?? 0),
+      confirmedTokens: Number(count?.confirmed ?? 0),
+      unknownRequests: Number(count?.unknown ?? 0),
       ...(pending
         ? { pending: { attempt: String(pending.attempt), model: String(pending.model) } }
         : {}),

@@ -264,6 +264,25 @@ test("04.4 reusable hosted requests require individual approval and preserve all
   runtime.close();
 });
 
+test("04.4 status reports confirmed token totals and unresolved requests across restart", async (t) => {
+  const dir = profile(t);
+  const runtime = openInference(dir, {
+    env,
+    approve: async () => true,
+    fetch: async () => new Response(complete, { headers: { "content-type": "text/event-stream" } }),
+  });
+  await runtime.execute({ action: "select", provider: "groq", model: "openai/gpt-oss-20b" });
+  await send(runtime, "first");
+  await send(runtime, "second");
+  assert.equal(runtime.view().runtime.confirmedTokens, 24);
+  assert.equal(runtime.view().runtime.unknownRequests, 0);
+  runtime.close();
+  const reopened = openInference(dir, { env, approve: async () => false });
+  assert.equal(reopened.view().runtime.confirmedTokens, 24);
+  assert.equal(reopened.view().runtime.unknownRequests, 0);
+  reopened.close();
+});
+
 test("04.4 unknown hosted usage survives restart and explicit resolution never refunds the allowance", async (t) => {
   const dir = profile(t);
   let requests = 0;
@@ -283,11 +302,15 @@ test("04.4 unknown hosted usage survives restart and explicit resolution never r
   await assert.rejects(send(runtime, "second"), /resolve/);
   assert.equal(requests, 1);
   assert.equal(runtime.view().runtime.pending?.attempt, "interrupted");
+  assert.equal(runtime.view().runtime.unknownRequests, 1);
+  assert.equal(runtime.view().runtime.confirmedTokens, 0);
   assert.doesNotMatch(JSON.stringify(runtime.view()), /fixture-secret/);
   await runtime.execute({ action: "resolve", attempt: "interrupted", tokens: 8, confirm: false });
   assert(runtime.view().runtime.pending);
   await runtime.execute({ action: "resolve", attempt: "interrupted", tokens: 8, confirm: true });
   assert.equal(runtime.view().runtime.pending, undefined);
+  assert.equal(runtime.view().runtime.unknownRequests, 0);
+  assert.equal(runtime.view().runtime.confirmedTokens, 8);
   assert.equal(runtime.view().runtime.used, 1);
   runtime.close();
 });
@@ -676,7 +699,16 @@ test("04.4 app changes the actual runtime writer and rejects selection while a r
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     assert(settled);
-    await app.inference({ action: "select", provider: "manual", model: "" });
+    let selection = await app.inference({ action: "select", provider: "manual", model: "" });
+    for (let i = 0; selection.error && /Wait/.test(selection.error) && i < 100; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      selection = await app.inference({ action: "select", provider: "manual", model: "" });
+    }
+    assert.equal(
+      selection.error,
+      undefined,
+      "selection succeeds after scheduler releases its slot",
+    );
     const manual = await app.execute({ op: "capabilities" });
     assert(manual.kind === "capabilities" && !manual.writer && !manual.trial);
   } finally {

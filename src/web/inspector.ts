@@ -35,7 +35,7 @@ export function inspector() {
       ...(g.sources ?? [g.input]).map((id) => `${id}\n${sources.get(id) ?? unavailable}`),
       ...(g.evidence
         ? [
-            `Context tokens · ${g.evidence.tokens}`,
+            `Context size · ${g.evidence.tokens} UTF-8 bytes (conservative token budget)`,
             "Selected evidence · exact revisions",
             ...g.evidence.used.map((source) =>
               [

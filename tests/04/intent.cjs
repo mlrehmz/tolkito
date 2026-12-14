@@ -43,6 +43,8 @@ const { chromium } = require("playwright-core");
     assert(await page.isDisabled("#applyModel"));
     assert.match(await page.innerText("#modelNotice"), /CLOUDFLARE/);
     await page.selectOption("#vendor", "groq");
+    assert.match(await page.locator("#modelCost").textContent(), /Confirmed total: 0 tokens/);
+    assert.match(await page.locator("#modelCost").textContent(), /account-wide usage and costs/);
     assert.equal(calls, 0);
     await page.route("**/inference", (route) => route.fulfill({ status: 503 }), { times: 1 });
     await page.click("#refreshModels");
