@@ -1,0 +1,255 @@
+.context-body {
+  position: fixed;
+  z-index: 8;
+  right: 0;
+  top: 56px;
+  bottom: 0;
+  width: min(var(--context-width, 470px), 100vw);
+  padding: 0 24px 24px;
+  overflow: auto;
+  background: var(--panel);
+  color: var(--ink);
+  border-left: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.drawer-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 64px;
+  padding: 12px 0;
+  margin-bottom: 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.drawer-heading h2 {
+  font-size: 18px;
+}
+.context-body p {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 8px 0 12px;
+}
+.context-body form {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+}
+.context-body label {
+  display: grid;
+  gap: 5px;
+}
+.context-body :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  max-width: 100%;
+}
+.context-body pre {
+  font-size: 12px;
+}
+.context-body details {
+  margin-top: 10px;
+}
+.context-body summary {
+  font-size: 13px;
+  font-weight: 600;
+}
+.direction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.direction-heading {
+  display: contents;
+}
+.direction-mode {
+  margin-top: 20px;
+}
+#directionStatus {
+  color: var(--muted);
+  font-size: 12px;
+}
+#modeHelp {
+  font-size: 12px;
+}
+#pendingDecision {
+  background: var(--selected);
+  padding: 12px;
+  border-radius: 8px;
+  margin: 16px 0;
+}
+#pendingDecision > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#decisionPreview {
+  max-height: 240px;
+  overflow: auto;
+}
+#directionPlan {
+  padding-left: 20px;
+  font-size: 13px;
+}
+#directionPlan li {
+  margin: 10px 0;
+}
+#memorySources > section,
+#evolutionStudies > section,
+#evolutionObservations > p {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+#memorySettings label {
+  display: block;
+}
+#evolutionEvidence {
+  min-height: 90px;
+}
+#script {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  padding: 24px 7%;
+  scrollbar-width: thin;
+}
+#scriptEmpty {
+  padding: 24px 0;
+}
+#scriptEmpty h2 {
+  font-size: 24px;
+  line-height: 1.2;
+}
+#scriptEmpty p {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 12px 0;
+}
+#scriptDecision {
+  font-size: 12px;
+  color: var(--muted);
+}
+#scriptForm {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px;
+}
+#script label {
+  display: grid;
+  gap: 6px;
+  margin-block: 10px;
+  font-size: 12px;
+}
+#script :is(input, textarea, select) {
+  width: 100%;
+  max-width: 100%;
+}
+#script textarea {
+  font:
+    calc(17px * var(--scale, 1)) / 1.55 var(--reading, Georgia),
+    serif;
+}
+#scriptForm textarea {
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  min-height: 80px;
+}
+#scriptForm label:has(textarea) {
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  font-size: 10px;
+  color: var(--muted);
+}
+#scriptForm textarea {
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+#scriptForm textarea::placeholder {
+  font-size: 14px;
+  color: var(--muted);
+}
+#historyTools {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 20px;
+}
+#scriptDiff,
+#scriptHistory li,
+.turn-output,
+#scriptProposals > section {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+#scriptNotice {
+  font-size: 12px;
+  margin-block: 12px;
+  color: var(--muted);
+}
+#scriptComparison {
+  font-size: 13px;
+}
+#scriptComparison pre {
+  margin: 8px 0 20px;
+}
+#scriptHistory {
+  font-size: 12px;
+  padding-left: 20px;
+}
+#scriptExportText {
+  font-size: 14px;
+}
+.turn-output summary {
+  font-size: 12px;
+}
+#output {
+  min-height: 60px;
+  font-size: 15px;
+}
+@media (max-width: 740px) {
+  .context-body {
+    width: 100%;
+    padding-inline: 20px;
+  }
+  #script {
+    padding: 20px;
+  }
+}
+.drawer-grip {
+  position: fixed;
+  top: calc(50% + 28px);
+  right: calc(min(var(--context-width, 470px), 100vw) - 8px);
+  width: 12px;
+  height: 64px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+.drawer-grip::before {
+  content: "";
+  display: block;
+  margin: auto;
+  width: 2px;
+  height: 24px;
+  background: var(--line);
+}
+.drawer-grip:hover::before {
+  background: var(--accent);
+}
+.context-body {
+  top: 40px;
+}
+.drawer-grip {
+  top: calc(50% + 20px);
+}

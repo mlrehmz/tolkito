@@ -2,10 +2,10 @@
 
 ## Responsibility
 
-Layer 04. Translate bounded Writer input to local llama.cpp chat. Scheduling,
+Translate bounded agent inputs to local llama.cpp-compatible chat, Groq or Cloudflare. Scheduling,
 slot ownership, publication and durable attempt state belong to execution.
 
-## Interface
+## Local adapter
 
 `localProvider(endpoint, model)` in `index.ts` constructs a `Provider` without
 connecting. Its `stream({brief, text, attempt, signal})` yields nonempty text
@@ -38,31 +38,18 @@ buffered events are yielded. Closing the transport never proves that the model
 server stopped; execution must retain its conservative slot state. There are
 no retries or provider fallbacks.
 
-## Generic hosted accounting
+## Hosted adapters and accounting
 
-No hosted vendor is selected and no hosted transport exists. `hostedLedger(cap)`
-in `hosted.ts` is an offline, synchronous accounting seam using synthetic integer
-cost units. Reservation requires explicit selection, disclosure and eligibility,
-a finite nonnegative maximum and available cap. Local-only data is represented
-as ineligible. Callers must derive these policy decisions from current exact
-scope, selected data and authorization, and include every billable token class
-in the maximum. This seam accepts no credentials or prompt content.
+[cloud.ts](cloud.ts) shares the streaming adapter for Groq and Cloudflare. The owner configures `GROQ_API_KEY` or both `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Hosted selection requires `TOLKITO_FREE_ONLY=1`. Verify billing settings at the provider first. This flag records operator intent and cannot check the account’s plan or guarantee a zero charge.
 
-Reservations are atomic within one ledger instance and identical IDs are
-idempotent for accounting only. A reservation receipt is never dispatch
-permission or permission to retry. Unknown charges remain held; confirmed cost
-releases the reservation and records spend once. Invalid or conflicting
-settlements preserve existing accounting. Execution/policy owns durable
-reservations before any future real dispatch. This in-memory fixture seam must
-not authorize real spending or survive a restart by itself. Vendor integration,
-credential handling, provider-specific billing classes and durable hosted
-reconciliation remain outstanding for L12 after explicit provider selection.
+[runtime.ts](runtime.ts) stores provider selection and request accounting in the profile's `inference.sqlite`. `TOLKITO_REQUEST_LIMIT` defaults to 5 and accepts 1 through 1000. A request is recorded before transport starts. A pending request with unknown usage blocks further dispatch until the owner confirms usage. The counter is local to this profile and does not reset when the external provider resets its quotas.
+
+[hosted.ts](hosted.ts) contains a separate in-memory accounting fixture that uses synthetic cost units. The production allowance uses the persistent runtime ledger.
 
 ## State and privacy
 
 No persisted credentials, prompts or raw response diagnostics. Only safe fixed
-errors escape the transport. Execution owns durable generation records, cost
-reconciliation and model authorization. Importing this module never runs a model.
+errors escape the transport. The room worker owns durable generation records. The inference runtime owns model selection and usage reconciliation. Importing this module never runs a model.
 
 ## Verification
 
@@ -83,3 +70,13 @@ with adapter tests. Store replay must keep observed partial text and never treat
 transport loss as known slot termination.
 
 Layer 08 live compatibility · Keep reasoning markup and its contents out of spoken text, even across fragmented transport deltas. Verify the final usage frame independently of visible text. Models that support it should be started with thinking disabled in their chat template.
+
+## Selection and dispatch
+
+`runtime.ts` owns profile-local provider/model selection, explicit account-catalog reads and a durable request allowance. It initializes only after the application acquires its profile lease. Recovery views read available settings without writing. Settings and ledger paths reject public or symlink storage. Environment credentials remain in owner memory and are never stored in these databases.
+
+Groq and Cloudflare share the transport adapter. Catalog listing and successful visible generation are distinct evidence. Changing an active model never retries or falls back automatically. Catalog mutations serialize, and switching while work is active is rejected. Unknown usage remains held until the owner reconciles it.
+
+Production startup dispatches automatically within configured allowances. An injected approval callback can opt into one-use review for custom integrations. A typed pretransport refusal settles as not dispatched, while a transport error retains unknown termination.
+
+[environment.ts](../app/environment.ts) optionally reads named Tolkito credentials from the operating-system keyring; explicit environment values take precedence. Desktop browser processes receive a narrow environment allowlist excluding provider keys. No provider calls occur at startup or while reading local status.

@@ -66,21 +66,25 @@ const until = async (check) => {
     assert.equal(await page.locator("#tabs").isHidden(), true);
     assert.ok(
       (await page.locator("#room").boundingBox()).y < 250,
-      "Desktop room follows the compact project header",
+      "Conversation uses the viewport below the application bar",
     );
-    assert.equal(await page.locator("#mode").inputValue(), "post");
-    assert.equal(await page.locator('#mode option[value="send"]').isDisabled(), true);
+    assert.equal(await page.locator("#mode").inputValue(), "send");
+    assert.equal(await page.locator('#mode option[value="send"]').isDisabled(), false);
     const room = await app.execute({ op: "open" });
     assert.equal(room.kind, "room");
+    await page.locator("#messageOptions summary").click();
     await page.locator("#mode").selectOption("post");
+    await page.locator("#messageOptions summary").click();
     const inert = '<img src="https://forbidden.invalid/x" onerror="alert(1)"> مرحبا بالعالم';
-    await page.getByRole("textbox", { name: "Direction", exact: true }).fill(inert);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(inert);
     await page.keyboard.press("Enter");
     await page.waitForFunction(
       (text) => document.querySelector("#feed").textContent.includes(text),
       inert,
     );
     assert.equal(await page.locator("#feed img").count(), 0);
+    await page.waitForFunction(() => !document.querySelector("#send").disabled);
+    assert.match(await page.locator("#notice").textContent(), /Note saved.*no agent/i);
     assert.equal(await page.locator("#direction").inputValue(), "");
     assert.equal((await app.execute({ op: "read", scope: room.scope })).messages[0].text, inert);
     const secrets = await page.evaluate(() => [
@@ -190,6 +194,7 @@ const until = async (check) => {
     );
 
     // Reading controls, keyboard resizing, themes, narrow tabs and directionality.
+    await page.locator("#toggleDraft").click();
     const initialWidth = (await page.locator("#room").boundingBox()).width;
     await page.locator("#split").focus();
     await page.keyboard.press("ArrowLeft");
@@ -218,12 +223,15 @@ const until = async (check) => {
       await page
         .locator("#feed .speech")
         .first()
-        .evaluate((node) => parseFloat(getComputedStyle(node).fontSize) > 20),
+        .evaluate(
+          (node) => Math.abs(parseFloat(getComputedStyle(node).fontSize) - 14 * 1.35) < 0.01,
+        ),
     );
     await page.locator("#draftView").uncheck();
     assert.equal(await page.locator("#draft").isHidden(), true);
     assert.equal(await page.locator("#roomView").isDisabled(), true);
     await page.locator("#restore").click();
+    await page.locator("#draftView").check();
     await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator("#draftTab").waitFor({ state: "visible" });
@@ -359,9 +367,11 @@ const until = async (check) => {
       if (sample === 0) {
         if (process.env.UI_SCREENSHOT)
           await streamPage.screenshot({ path: process.env.UI_SCREENSHOT });
+        await streamPage.locator("#room .panel-menu summary").click();
         await streamPage.getByRole("button", { name: "Pause queue", exact: true }).click();
         await streamPage.getByRole("button", { name: "Resume queue", exact: true }).click();
         await streamPage.getByRole("button", { name: "Pause queue", exact: true }).waitFor();
+        await streamPage.locator("#room .panel-menu summary").click();
         const current = await streamed.app.execute({ op: "open" });
         const queued = await streamed.app.execute({
           op: "send",
@@ -455,6 +465,52 @@ const until = async (check) => {
     );
     assert.equal(await streamPage.locator("#stop").isDisabled(), true);
     assert.equal(await streamPage.locator("#output").textContent(), "The bus stopped.");
+    await streamPage.setViewportSize({ width: 1366, height: 768 });
+    await streamPage.evaluate(() => {
+      window.framesSeen = [];
+      new MutationObserver(() => {
+        const line = [...document.querySelectorAll("[data-task] .speech")].at(-1);
+        if (line) window.framesSeen.push(line.textContent.trim());
+      }).observe(document.querySelector("#feed"), { childList: true, subtree: true });
+    });
+    await streamPage.fill("#direction", "Write a short script.");
+    await streamPage.keyboard.press("Enter");
+    await until(() => flights.length === 12);
+    const last = streamPage.locator("[data-task] .speech").last();
+    await streamPage.waitForFunction(
+      () => document.querySelector("#output").textContent === "The bus stopped.",
+    );
+    await streamPage.waitForFunction(() => window.framesSeen.includes("The bus stopped."));
+    const seen = await streamPage.evaluate(() => window.framesSeen);
+
+    assert(
+      seen.includes("The") && seen.includes("The bus"),
+      "One provider batch reveals successive words",
+    );
+    const content =
+      "\n\n## Base Version\n\n**A story**\n*Short*\n\n---\n\n> **[VO]** One more stop.\n> مرحبًا\n\n- One\n- Two\n\n`code` ![bad](https://example.invalid/pixel) [bad](javascript:alert(1)) <img src=x onerror=alert(1)>";
+    flights[11].emit({ choices: [{ delta: { content }, finish_reason: null }] });
+    flights[11].finish();
+    await last.locator("code").waitFor();
+    await streamPage.waitForFunction(
+      () => document.querySelector("#outputState").textContent === "Saved",
+    );
+    const checkReply = async () => {
+      assert.equal(await last.locator("h2").innerText(), "Base Version");
+      assert.equal(await last.locator("blockquote strong").innerText(), "[VO]");
+      assert.equal(await last.locator("em").innerText(), "Short");
+      assert.equal(await last.locator("hr").count(), 1);
+      assert.equal(await last.locator("li").count(), 2);
+      assert.equal(await last.locator("img, a, script").count(), 0);
+      assert.equal(await streamPage.locator("#output h2").count(), 1);
+    };
+    await checkReply();
+    await last.scrollIntoViewIfNeeded();
+    if (process.env.MARKDOWN_SCREENSHOT)
+      await streamPage.screenshot({ path: process.env.MARKDOWN_SCREENSHOT });
+    await streamPage.reload();
+    await last.locator("code").waitFor();
+    await checkReply();
     await streamPage.close();
     assert.deepEqual(failures, [], "Browser requested no non-loopback traffic");
     const metricsDir = await mkdtemp(join(tmpdir(), "tolkito-ui-metrics-"));

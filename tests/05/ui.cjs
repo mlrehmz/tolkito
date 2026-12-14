@@ -32,7 +32,11 @@ const { chromium } = require("playwright-core");
     await page.locator("#workspace").waitFor({ state: "visible" });
     await page.getByRole("combobox", { name: "Conversation view" }).selectOption("Writer");
     const picker = page.locator("#conversation"),
-      input = page.locator("#direction");
+      input = page.getByRole("textbox", { name: "Message", exact: true });
+    assert.equal(await page.locator("#roomFocus").isVisible(), false);
+    await page.getByLabel("Conversation panel options", { exact: true }).click();
+    assert.equal(await page.locator("#roomFocus").isVisible(), true);
+    await page.getByLabel("Conversation panel options", { exact: true }).click();
     await input.fill("Unsent draft");
     await page.locator("#find").fill("draft");
     await picker.selectOption("Critic");
@@ -104,6 +108,34 @@ const { chromium } = require("playwright-core");
     assert.equal(await input.inputValue(), "Unsent draft");
     await picker.selectOption("Critic");
     assert.equal(await input.inputValue(), "", "Sent draft must be cleared in its original view");
+    await page.context().grantPermissions(["clipboard-write", "clipboard-read"]);
+    const mine = page.locator("article.creator").first();
+    const theirs = page.locator("article[data-task]").first();
+    await mine.getByRole("button", { name: "Copy", exact: true }).click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Check the premise");
+    await theirs.getByRole("button", { name: "Copy", exact: true }).click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "A concrete opening.");
+    await input.fill("Keep this draft");
+    await mine.getByRole("button", { name: "Edit", exact: true }).click();
+    const edit = page.getByLabel("Edit message", { exact: true });
+    assert.equal(await edit.inputValue(), "Check the premise");
+    await edit.fill("@Editor check the hook");
+    await page.getByRole("button", { name: "Send revision" }).click();
+    assert.match(await page.locator(".message-editor [role=status]").innerText(), /recipients/);
+    assert.equal(calls.length, 3);
+    await edit.fill("Check the hook instead");
+    await page.getByRole("button", { name: "Send revision" }).click();
+    await page.waitForFunction(
+      () => document.querySelectorAll("article[data-task] details").length === 4,
+    );
+    assert.equal(calls[3], "Check the hook instead");
+    assert.equal(
+      await page.locator("article.creator").last().getAttribute("data-revision-of"),
+      await mine.getAttribute("data-event"),
+    );
+    assert.equal(await input.inputValue(), "Keep this draft");
+    assert.equal(await mine.locator(".speech").innerText(), "Check the premise");
+    assert.equal(await page.locator("article[data-task] b").last().innerText(), "Critic");
     const p95 = [...timings].sort((a, b) => a - b)[18];
     console.log(JSON.stringify({ p95, timings }));
     assert(p95 < 150);

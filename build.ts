@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { copyFile, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 const outputDirectory = resolve(projectRoot, "dist");
@@ -22,6 +23,13 @@ if (compiler.error) {
 }
 
 if (process.exitCode === 0) {
-  for (const file of ["index.html", "room.css"])
+  await build({
+    entryPoints: ["src/web/room.ts", "src/web/mentions.ts"],
+    bundle: true,
+    format: "esm",
+    target: "es2023",
+    outdir: resolve(outputDirectory, "web"),
+  });
+  for (const file of ["index.html", "room.css", "tokens.css", "workspace.css", "panels.css"])
     await copyFile(resolve(projectRoot, "src/web", file), resolve(outputDirectory, "web", file));
 }

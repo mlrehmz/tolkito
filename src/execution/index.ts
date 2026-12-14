@@ -1,4 +1,4 @@
-import type { Provider } from "../inference/index.ts";
+import { NotDispatchedError, type Provider } from "../inference/index.ts";
 import type { Store } from "../store/index.ts";
 import type { Outcome } from "../store/turns.ts";
 import { compare } from "./experiment.ts";
@@ -47,6 +47,7 @@ export function scheduler(store: Store, provider: Provider) {
       return writes;
     }
     let tokens: number | undefined;
+    let notDispatched = false;
     try {
       if (expired()) {
         throw new Error("Specialist deadline reached before dispatch");
@@ -81,8 +82,9 @@ export function scheduler(store: Store, provider: Provider) {
         buffer += part.text;
         timer ??= setTimeout(() => void flush(), 50);
       }
-    } catch {
-      tokens = undefined;
+    } catch (cause) {
+      notDispatched = cause instanceof NotDispatchedError;
+      tokens = notDispatched ? 0 : undefined;
     } finally {
       clearTimeout(deadlineTimer);
     }
@@ -91,6 +93,7 @@ export function scheduler(store: Store, provider: Provider) {
       await store.internal({
         op: "finish",
         attempt,
+        ...(notDispatched ? { notDispatched: true as const } : {}),
         ...(tokens === undefined || (!saved && !controller.signal.aborted) ? {} : { tokens }),
       });
     active = undefined;
@@ -134,6 +137,9 @@ export function scheduler(store: Store, provider: Provider) {
     }
   }
   return {
+    isBusy() {
+      return busy;
+    },
     wake() {
       pending = true;
       void pump();

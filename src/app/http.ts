@@ -36,7 +36,10 @@ async function body(request: IncomingMessage): Promise<unknown> {
 }
 
 /** The transport cannot select a profile or bypass the application's command boundary. */
-export async function listen(app: TransportApplication): Promise<LocalTransport> {
+export async function listen(
+  app: TransportApplication & { inference?(input: unknown): Promise<unknown> },
+  manage?: (input: unknown) => Promise<unknown>,
+): Promise<LocalTransport> {
   const server = createServer();
   server.headersTimeout = 5_000;
   server.requestTimeout = 10_000;
@@ -67,7 +70,14 @@ export async function listen(app: TransportApplication): Promise<LocalTransport>
         "/script.js": ["script.js", "text/javascript; charset=utf-8"],
         "/layout.js": ["layout.js", "text/javascript; charset=utf-8"],
         "/stream.js": ["stream.js", "text/javascript; charset=utf-8"],
+        "/models.js": ["models.js", "text/javascript; charset=utf-8"],
+        "/mentions.js": ["mentions.js", "text/javascript; charset=utf-8"],
         "/room.js": ["room.js", "text/javascript; charset=utf-8"],
+        "/transfers.js": ["transfers.js", "text/javascript; charset=utf-8"],
+        "/workspace.js": ["workspace.js", "text/javascript; charset=utf-8"],
+        "/tokens.css": ["tokens.css", "text/css; charset=utf-8"],
+        "/workspace.css": ["workspace.css", "text/css; charset=utf-8"],
+        "/panels.css": ["panels.css", "text/css; charset=utf-8"],
         "/room.css": ["room.css", "text/css; charset=utf-8"],
       };
       const asset = assets[request.url ?? ""];
@@ -88,7 +98,9 @@ export async function listen(app: TransportApplication): Promise<LocalTransport>
       }
       if (
         request.method !== "POST" ||
-        !["/api", "/bootstrap", "/session", "/feed"].includes(request.url ?? "")
+        !["/api", "/sessions", "/inference", "/bootstrap", "/session", "/feed"].includes(
+          request.url ?? "",
+        )
       )
         return reply(response, 404, { kind: "error", code: "invalid" });
       if (request.url === "/session") {
@@ -116,6 +128,18 @@ export async function listen(app: TransportApplication): Promise<LocalTransport>
         if (!session) return reply(response, 403, { kind: "error", code: "denied" });
         response.setHeader("Set-Cookie", session.cookie);
         return reply(response, 200, { csrf: session.csrf });
+      }
+      if (request.url === "/sessions") {
+        if (!manage) return reply(response, 404, {});
+        try {
+          return reply(response, 200, await manage(input));
+        } catch {
+          return reply(response, 400, {});
+        }
+      }
+      if (request.url === "/inference") {
+        if (!app.inference) return reply(response, 404, { kind: "error", code: "unavailable" });
+        return reply(response, 200, await app.inference(input));
       }
       if (request.url === "/feed") {
         if (feeds.size >= 8) return reply(response, 503, { kind: "error", code: "unavailable" });

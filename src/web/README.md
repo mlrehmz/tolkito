@@ -2,7 +2,7 @@
 
 ## Responsibility
 
-Layer 04. Render the Living Room and adjustable reading panels. Keep execution decisions in the service.
+Render the conversation workspace, a collapsible team rail, contextual task drawers and optional script editor. Keep execution decisions in the service.
 
 ## Interface
 
@@ -10,11 +10,11 @@ Creator sends commands and follows scoped snapshots and SSE. Show offline state 
 
 ## Dependencies
 
-Browser APIs and studio wire types.
+Browser APIs, studio wire types, the shared agent directory, and the bundled Marked lexer.
 
 ## State and privacy
 
-Only preferences may persist locally. Keep access proofs in memory and render inert text.
+Layout preferences persist through the local service. Unsent drafts remain in memory and trigger a reload warning. Keep access proofs in memory and render inert text.
 
 ## Verification
 
@@ -24,7 +24,7 @@ Only preferences may persist locally. Keep access proofs in memory and render in
 
 Recheck app, studio, store replay, execution, browser and tests/04 together when feed or lifecycle contracts change.
 
-The controller in room.ts maps user actions to studio commands and reduces committed FeedEvent values to text and controls in cursor order. stream.ts accepts scope, applied cursor, volatile proof, abort signal and callbacks. It has no DOM dependency. layout.ts takes the workspace and typed element resolver and returns a layout refresh function. Its panel and typography controls are session-local. Restyle the HTML and CSS without changing the wire format. Keep element IDs or adapt the resolver. Scripted responses exist only in the browser harness.
+The controller in room.ts maps user actions to studio commands and reduces committed FeedEvent values to text and controls in cursor order. stream.ts accepts scope, applied cursor, volatile proof, abort signal and callbacks. It has no DOM dependency. layout.ts takes the workspace and typed element resolver and returns a layout refresh function. Its v2 panel and typography settings persist through the layout command. Legacy v1 preferences remain readable. Restyle the HTML and CSS without changing the wire format. Keep element IDs or adapt the resolver. Scripted responses exist only in the browser harness.
 
 Choose Redirect to replace a turn's instruction with the text in the composer. Stopping preserves committed text. After a transport loss check the previous request before resolving uncertainty. Resume starts a new attempt. A held queue and an individually paused turn are independent.
 
@@ -36,7 +36,7 @@ conversations.ts owns one in-memory draft, reply target, search and scroll posit
 
 Render the current brief and pending decision with inline controls. Recheck with `npm run test:layer -- 06` and `npm test`.
 
-`direction.ts` projects the committed brief, plan, mode, spend and pending decision. Its collapsible controls retain an unsent brief while new room events arrive. Pending Preview, Accept, Reject and Discuss stay visible when the brief is collapsed. Brief refinements keep the original generation limit. Manual plan JSON, the Shorts template, bounded invitations, material issues and manual decisions use the same command envelope as conversation actions. Server validation remains authoritative; offline, read-only and in-flight states disable mutations. `node tests/06/ui.cjs` exercises the built local service with a scripted provider.
+`direction.ts` projects the committed brief, plan, mode, spend and pending decision. Its collapsible controls retain an unsent brief while new room events arrive. A pending decision appears in the conversation as a review alert. Opening it reveals Preview, Accept, Reject and Discuss in the brief drawer. Brief refinements keep the original generation limit. Manual plan JSON, the Shorts template, bounded invitations, material issues and manual decisions use the same command envelope as conversation actions. Server validation remains authoritative; offline, read-only and in-flight states disable mutations. `node tests/06/ui.cjs` exercises the built local service with a scripted provider.
 
 At the brief gate, asking the Director for a plan opens a separate planning approval before spending. Participation controls use the service's `canInvite` projection. Choose a named stage to subscribe after it completes or respond to completed work; proposed investigations require an explicit creator click. Studio attempts use plan revisions for changed work: Redirect is unavailable and a previously run attempt cannot Resume.
 
@@ -74,3 +74,19 @@ blind judgment or promotion controls exist in Layer 09. Refresh preserves form d
 provider. Recheck the evolution service, runner and HTTP asset map with UI changes.
 
 Layer 10 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
+
+## Workspace boundaries
+
+`workspace.ts` owns team addressing, onboarding and contextual drawer navigation. `mentions.ts` owns token recognition and keyboard suggestions. `models.ts` reads provider capabilities and makes explicit selection/catalog actions. `transfers.ts` reviews one pending external request through the authenticated local inference endpoint. None of these navigation actions dispatches inference by itself.
+
+The default composer asks an agent. With no model, Send retains the message and opens configuration. Saving a note is an explicit message option. Agents are addressed independently or included in an accepted finite plan. The sidebar describes roles and does not imply every message triggers all five.
+
+`room.css` provides shared controls, `tokens.css` defines the neutral palette and type defaults, `workspace.css` owns workspace/composer geometry, and `panels.css` owns contextual task forms. The script appears on request, and its section editor requires an agreed direction or an existing saved draft. The current script storage format remains a Short with hook/body/ending. Section saves retain other unsaved sections and approval stays blocked until the editor is clean.
+
+Desktop and terminal sessions dispatch automatically after Send or an accepted workflow. The authenticated browser review dialog is available only to callers that explicitly install a review broker. Provider quotas still apply.
+
+## Reply presentation and revisions
+
+The build bundles the room and standalone mentions entry points with esbuild. The Markdown lexer runs locally. The renderer in `reply.ts` constructs allowlisted DOM nodes and leaves HTML, links and images inert. Only new feed batches enter the word display queue. Storage, cancellation and feed cursor advancement remain independent of presentation. History and reduced-motion views bypass word pacing.
+
+`message-actions.ts` copies the source Markdown per attempt. Editing a creator message sends a separate revision to the original recipients. Editing a note posts a new local note. Neither path rewrites the event log or consumes a separate unsent composer draft.

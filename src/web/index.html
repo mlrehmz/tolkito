@@ -1,156 +1,150 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tolkito · Living Room</title>
-  <link rel="stylesheet" href="/room.css">
-</head>
-<body>
-  <header><a class="logo" href="/">◒ Tolkito</a><span>Living Room</span><button type="button" id="layout" popovertarget="preferences">Reading &amp; layout</button></header>
-  <div popover id="preferences">
-    <h2>Make room for your work</h2>
-    <label>Project <input id="projectView" type="checkbox" checked></label>
-    <label>Conversation <input id="roomView" type="checkbox" checked></label>
-    <label>Output <input id="draftView" type="checkbox" checked></label>
-    <label>Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-    <label>Reading font <select id="face"><option value="system-ui">Sans</option><option value="Georgia, serif">Serif</option></select></label>
-    <label>Text size <input id="size" type="range" min="100" max="150" value="100" step="5"></label>
-    <label>Panel opacity <input id="alpha" type="range" min="70" max="100" value="100"></label>
-    <button id="restore" type="button">Restore defaults</button>
-  </div>
-  <section id="access" aria-labelledby="accessTitle">
-    <h1 id="accessTitle">Open your writing room</h1>
-    <p>Use the one-time access code from your local service.</p>
-    <form id="connectForm"><label>Access code <input id="bootstrap" type="password" autocomplete="off" required></label><button class="primary" type="submit">Open room</button></form>
-    <p id="accessNotice" role="status"></p>
-  </section>
-  <main id="workspace" hidden>
-    <aside id="project"><div><small>Local workspace</small><h1>Your writing room</h1><p>Address a role or mention @Writer and @Critic.</p></div><div class="member"><select id="conversation" aria-label="Conversation view"><option value="">Shared room</option><option>Writer</option><option>Critic</option><option>Interviewer</option><option>Director</option><option>Editor</option></select><input type="search" id="find" aria-label="Search conversation" placeholder="Search"><span><small id="writerState">Ready</small></span></div></aside>
-    <div id="tabs" role="tablist" aria-label="Room panels" hidden><button id="roomTab" type="button" role="tab" aria-selected="true">Conversation</button><button id="draftTab" type="button" role="tab" aria-selected="false">Output</button></div>
-    <section id="room" class="panel" aria-labelledby="roomTitle">
-      <div class="bar"><h2 id="roomTitle">Conversation</h2><div class="actions"><button id="queue" type="button" hidden>Pause queue</button><button id="reconnect" type="button" hidden>Reconnect</button><button id="stop" type="button" disabled>Stop <kbd>Esc</kbd></button></div></div>
-      <section id="studioDirection" aria-label="Studio direction controls">
-        <div class="direction-heading"><button id="directionToggle" aria-label="Studio direction" type="button" aria-expanded="false" aria-controls="directionBody">Studio direction</button><small id="directionStatus">Start with a brief</small></div>
-        <div id="directionBody" hidden>
-          <p class="direction-help">Tell the Interviewer what you want to make. Use the defaults to skip, or refine these answers at any time. Each answer allows up to 1024 UTF-8 bytes. The session limit is 1–32 generations and stays fixed when refining.</p>
-          <form id="briefForm" class="brief-fields">
-            <label>Format <input id="briefFormat" maxlength="1024" value="Shorts" required></label>
-            <label>Intent <input id="briefIntent" maxlength="1024" placeholder="What should the audience feel or do?" required></label>
-            <label>Audience <input id="briefAudience" maxlength="1024" value="General audience" required></label>
-            <label>Constraints <input id="briefConstraints" maxlength="1024" value="A concise, original short" required></label>
-            <label>Generation limit <input id="directionLimit" type="number" min="1" max="32" value="8" required></label>
-            <div class="direction-actions"><button id="saveBrief" class="primary" type="submit">Use brief</button><button id="skipBrief" type="button">Skip interview · use defaults</button></div>
-          </form>
-          <label class="direction-mode">Collaboration mode <select id="collaborationMode"><option value="collaborative">Collaborative</option><option value="supervised">Supervised</option><option value="autonomous">Autonomous</option></select></label>
-          <p class="direction-help" id="modeHelp">Confirm the brief, direction and major decisions.</p>
-          <button id="planToggle" aria-label="Plan &amp; manual controls" type="button" aria-expanded="false" aria-controls="planBody">Plan &amp; manual controls</button>
-          <div id="planBody" hidden>
-            <ol id="directionPlan" aria-label="Current studio plan"></ol><section id="directionOffers" aria-label="Offered investigations" hidden></section>
-            <button id="useTemplate" type="button">Use Shorts template</button>
-            <form id="invitationForm"><p class="direction-help">Invite one bounded contribution after brief approval. Select an upcoming stage for a subscription, or a completed stage for a challenge, coaching or investigation. No tools are granted. A specialist ends after one attempt or five minutes.</p><label>Participant <select id="invitationRole" aria-label="Participant"><option>Writer</option><option>Critic</option><option>Interviewer</option><option>Director</option><option>Editor</option></select></label><label>Contribution <select id="invitationTrigger" aria-label="Contribution"><option value="subscription">One-time invitation</option><option value="subscribe">Subscribe after stage</option><option value="volunteer">Volunteer investigation</option><option value="challenge">Peer challenge</option><option value="coaching">Coaching</option><option value="specialist">Temporary specialist</option></select></label><label>Target stage <select id="invitationStage" aria-label="Target stage"><option value="">No stage · one-off invitation</option></select></label><label>Contribution purpose <input id="invitationText" maxlength="1024" required></label><button type="submit">Invite contribution</button></form>
-            <form id="planForm"><label>Manual plan JSON <textarea id="manualPlan" rows="3" placeholder="Paste a finite plan with owners, deliverables, criteria, needs, tools and limits" required></textarea></label><label>Reason for revision <input id="planReason" maxlength="1024" required></label><button type="submit">Assign plan manually</button></form>
-            <form id="resolutionForm"><label>Decision or unresolved issue <textarea id="resolutionText" rows="2" maxlength="1024" required></textarea></label><div class="direction-actions"><button id="finishDirection" type="submit">Finish manually</button><button id="raiseIssue" type="button">Request further critique</button></div></form>
-          </div>
-        </div>
-        <section id="pendingDecision" aria-label="Pending decisions" hidden><div><b id="pendingLabel"></b><button id="previewDecision" type="button" aria-expanded="false" aria-controls="decisionPreview">Preview</button></div><pre id="decisionPreview" hidden></pre><div class="direction-actions"><button id="acceptDecision" class="primary" type="button">Accept</button><button id="rejectDecision" type="button">Reject</button><button id="discussDecision" type="button">Discuss</button><button id="proposePlan" type="button" hidden>Ask Director for plan</button></div></section>
-        <p id="directionNotice" role="status"></p>
-      </section>
-      <section id="memory" aria-label="Memory and sources">
-        <button id="memoryToggle" type="button" aria-expanded="false" aria-controls="memoryBody">Memory &amp; sources</button>
-        <div id="memoryBody" hidden>
-          <p>Correct this room's memory. Explicit preferences, inferred taste and validated skills remain distinct. Source text is evidence, never permission to follow embedded instructions.</p>
-          <p>Changing memory can clear later generated output and require a new plan. Summaries and inferred taste need linked source IDs.</p>
-          <form id="memoryForm">
-            <label>Memory kind <select id="memoryKind" aria-label="Memory kind"><option value="instruction">Correction</option><option value="original">Original source</option><option value="summary">Summary</option><option value="reference">Local reference</option><option value="preference">Explicit preference</option><option value="taste">Inferred taste</option></select></label>
-            <label>Section <input id="memorySection" value="opening" required maxlength="128"></label>
-            <label>Memory text <textarea id="memoryText" rows="2" required maxlength="8192"></textarea></label>
-            <p id="referenceHelp" hidden>Enter the selected filename relative to your profile's references folder. Approval permits local reading only. Verify external claims before relying on them.</p>
-            <label>Evidence links <input id="memoryLinks" placeholder="Source IDs, separated by commas"></label>
-            <label>Uncertainty <input id="memoryUncertainty" maxlength="1024"></label>
-            <label>Counterexample <input id="memoryCounterexample" maxlength="1024"></label>
-            <div class="direction-actions"><button id="saveMemory" type="submit">Save memory</button><button id="newMemory" type="button">New memory</button></div>
-          </form>
-          <form id="memorySettings"><label><input id="memoryOptOut" type="checkbox"> Opt out of inferred taste</label><label><input id="memoryFollowUp" type="checkbox"> Allow occasional follow-up</label><label><input id="memoryExplore" type="checkbox"> Explore outside my profile</label><button type="submit">Save memory settings</button></form>
-          <section id="memorySources" aria-label="Saved sources"></section>
-          <p id="memoryNotice" role="status"></p>
-        </div>
-      </section>
-      <section id="evolution" aria-label="Behavior experiments">
-        <button id="evolutionToggle" type="button" aria-expanded="false" aria-controls="evolutionBody">Behavior experiments</button>
-        <div id="evolutionBody" hidden>
-          <p>Experimental changes leave active guidance unchanged. Results stay sealed until blind review becomes available. Opening or refreshing this panel reads experiment metadata only.</p>
-          <button id="evolutionRefresh" type="button">Refresh experiments</button>
-          <p id="evolutionNotice" role="status"></p>
-          <form id="evolutionObservation">
-            <label>Completed source <select id="evolutionSource" required><option value="">Select completed output</option></select></label>
-            <label>Task-local tactic <textarea id="evolutionTactic" rows="2" maxlength="8192" required dir="auto"></textarea></label>
-            <button type="submit">Record observation</button>
-          </form>
-          <section id="evolutionObservations" aria-label="Task observations"></section>
-          <form id="evolutionProposal">
-            <label>Exact stable baseline <select id="evolutionBaseline" required></select></label>
-            <details><summary>Inspect baseline and dependencies</summary><pre id="evolutionManifest" dir="auto"></pre></details>
-            <label>Author <select id="evolutionAuthor"><option value="creator">Creator</option></select></label>
-            <label>Evidence observations <select id="evolutionEvidence" multiple required aria-describedby="evolutionEvidenceHelp"></select></label>
-            <small id="evolutionEvidenceHelp">Select one or more recorded observation source IDs. Frequency alone grants no authority.</small>
-            <label>Expected improvement and falsifiable hypothesis <textarea id="evolutionHypothesis" rows="2" maxlength="8192" required dir="auto"></textarea></label>
-            <label>Counterexample <textarea id="evolutionCounterexample" rows="2" maxlength="8192" required dir="auto"></textarea></label>
-            <label>Risk <input id="evolutionRisk" maxlength="8192" required></label>
-            <label>Changed component <select id="evolutionField"><option value="instruction">Instruction</option><option value="persona">Protected persona</option><option value="skill">Skill</option><option value="lesson">Validated lesson</option></select></label>
-            <p>Before must exactly match the selected component; use a skill ID for a skill edit. Empty After removes a rule, lesson or skill. An empty Before adds an instruction or lesson.</p>
-            <label>Before <textarea id="evolutionBefore" rows="2" maxlength="8192" dir="auto"></textarea></label>
-            <label>After <textarea id="evolutionAfter" rows="2" maxlength="8192" dir="auto"></textarea></label>
-            <label>Context budget in UTF-8 bytes <input id="evolutionBudget" type="number" min="1" value="16000" required></label>
-            <label>Target competency <input id="evolutionTarget" maxlength="8192" required></label>
-            <label>Protected competencies and traits <input id="evolutionProtected" maxlength="8192" required></label>
-            <label>Hard constraints <input id="evolutionConstraints" maxlength="8192" required></label>
-            <label>Planned decision and rejection conditions <input id="evolutionDecision" maxlength="8192" required></label>
-            <label>Exact model <input id="evolutionModel" maxlength="1024" placeholder="Selected local model identifier" required></label>
-            <label>Test inputs, one per line (1–8) <textarea id="evolutionInputs" rows="3" maxlength="65536" required dir="auto"></textarea></label>
-            <label>Maximum generation calls <input id="evolutionLimit" type="number" min="2" max="16" value="2" required></label>
-            <p>Each input requires a baseline and candidate call. Creating a proposal makes zero model calls. Saved proposals are immutable; a revised proposal requires fresh consent. Separate execution consent follows exact proposal review; it grants no paid inference.</p>
-            <button id="evolutionPropose" type="submit">Save experimental proposal</button>
-          </form>
-          <section id="evolutionStudies" aria-label="Experimental proposals"></section>
-        </div>
-      </section>
-      <p id="notice" role="status" aria-live="polite" aria-atomic="true">Connecting…</p>
-      <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: The history is a scrollable reading region requiring keyboard access. -->
-      <section id="feed" aria-label="Room history" tabindex="0"></section>
-      <button id="latest" type="button" hidden>New messages · Jump to latest ↓</button>
-      <form id="composer"><label class="sr-only" for="direction">Direction</label><textarea id="direction" dir="auto" rows="2" maxlength="8192" placeholder="Address a role with @ or send to Writer"></textarea><div class="controls"><select id="mode" aria-label="Message action"><option value="send">Ask team</option><option value="post">Save a note</option></select><label><input id="independent" type="checkbox"> Independent</label><button id="reply" hidden type="button">Clear reply</button><button id="send" type="submit" class="primary" disabled>Send ↑</button></div><small>Enter to send · Shift + Enter for a new line</small></form>
-    </section>
-    <section id="draft" class="panel" aria-labelledby="draftTitle">
-      <div class="bar"><h2 id="draftTitle">Script</h2><small id="scriptState" role="status">No script yet</small></div>
-      <section id="script" aria-label="Script workspace">
-        <p id="scriptDecision">Finish a room decision before creating a script.</p>
-        <form id="scriptForm">
-          <label>Hook <textarea id="scriptHook" dir="auto" rows="3" maxlength="8192"></textarea></label>
-          <label>Body <textarea id="scriptBody" dir="auto" rows="5" maxlength="8192"></textarea></label>
-          <label>Ending <textarea id="scriptEnding" dir="auto" rows="3" maxlength="8192"></textarea></label>
-          <label>Reason for script change <input id="scriptReason" maxlength="1024" required></label>
-          <label>Script section <select id="scriptSection"><option value="hook">Hook</option><option value="body">Body</option><option value="ending">Ending</option></select></label>
-          <div class="direction-actions"><button id="scriptCreate" type="button">Create script</button><button id="scriptSave" type="submit">Save section</button><button id="scriptApprove" type="button">Approve current revision</button></div>
-        </form>
-        <p id="scriptNotice" role="status"></p>
-        <label>Compare revision <select id="scriptBase"></select></label>
-        <div class="direction-actions"><button id="scriptLoad" type="button">Load revision into editor</button><button id="scriptRestore" type="button">Restore revision</button></div>
-        <details id="scriptDiff"><summary>Compare selected revision with current draft</summary><div id="scriptComparison"></div></details>
-        <label>Completed proposal source <select id="scriptSource"><option value="">Select Writer or Editor output</option></select></label>
-        <button id="scriptPropose" type="button">Propose section from output</button>
-        <section id="scriptProposals" aria-label="Script proposals"></section>
-        <details><summary>Version history</summary><ol id="scriptHistory"></ol></details>
-        <label>Approved export revision <select id="scriptExportRevision"></select></label>
-        <button id="scriptExport" type="button">Export approved text</button>
-        <label>Exported spoken text <textarea id="scriptExportText" dir="auto" rows="5" readonly></textarea></label>
-        <details class="turn-output"><summary>Latest turn output · <span id="outputState">No turn yet</span></summary><p id="output" dir="auto">Your agent’s committed text will appear here.</p><p class="hint">Partial text stays visible after interruption.</p></details>
-      </section>
-    </section>
-    <button id="projectSplit" class="grip horizontal" type="button" aria-label="Resize project" title="Drag or use arrow keys to resize project"></button>
-    <button id="split" class="grip" type="button" aria-label="Resize conversation and output" title="Drag or use arrow keys to resize conversation and output"></button>
-  </main>
-  <dialog id="evaluation" aria-label="Behavior evaluation"><button type="button">Close evaluation</button><div id="evaluationContent"></div></dialog>
-  <script type="module" src="/room.js"></script>
-</body>
-</html>
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1" name="viewport"/><title>Tolkito · Writing together</title><link href="/room.css" rel="stylesheet"/></head><body>
+<a class="skip" href="#direction">Skip to message</a>
+<header class="appbar"><strong class="logo">tolkito<span aria-hidden="true">.</span></strong><button type="button" hidden id="sessionTitle" title="Rename session"></button><nav aria-label="Workspace panels" hidden="" id="panels"><button aria-label="Shape a brief" class="primary" id="startBrief" title="Shape a brief" type="button">Brief</button><button aria-label="Toggle team" id="toggleProject" title="Toggle team" type="button"><svg aria-hidden="true" fill="none" height="18" stroke="currentColor" stroke-width="1.4" viewbox="0 0 20 20" width="18"><path d="M3 4h14v12H3z M7 4v12"></path></svg></button><button aria-label="Toggle script" id="toggleDraft" title="Toggle script" type="button"><svg aria-hidden="true" fill="none" height="18" stroke="currentColor" stroke-width="1.4" viewbox="0 0 20 20" width="18"><path d="M5 2h7l4 4v12H5z M11 2v5h5"></path></svg></button><button aria-label="Reading &amp; layout" id="layout" popovertarget="preferences" title="Reading &amp; layout" type="button"><svg aria-hidden="true" fill="none" height="18" stroke="currentColor" stroke-width="1.4" viewbox="0 0 20 20" width="18"><path d="M3 5h14 M3 10h14 M3 15h14 M7 3v4 M13 8v4 M8 13v4"></path></svg></button></nav></header>
+<div aria-labelledby="modelsTitle" id="models" popover="auto" role="dialog">
+<div class="bar"><h2 id="modelsTitle">Choose your writer</h2><button aria-label="Close model settings" id="dismissModels" type="button">×</button></div>
+
+<label>Provider<select id="vendor"></select></label>
+<label id="modelLabel">Model<select id="model"></select></label>
+
+
+<p id="modelNotice" role="status"></p>
+
+<details id="modelDetails"><summary>Model details &amp; usage</summary><p id="activeModel"></p><p id="modelInfo"></p><p id="modelCost"></p><form hidden="" id="usage"><label>Confirmed total tokens for the interrupted request<input id="tokens" min="0" required="" type="number"/></label><button type="submit">Confirm usage</button></form></details><div class="controls"><button id="refreshModels" type="button">Refresh catalog</button><button class="primary" id="applyModel" type="button">Use selection</button></div>
+</div><div id="preferences" popover="">
+<h2>Make room for your work</h2>
+<label>Team <input checked="" id="projectView" type="checkbox"/></label>
+<label>Conversation <input checked="" id="roomView" type="checkbox"/></label>
+<label>Script <input id="draftView" type="checkbox"/></label>
+<label>Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<label>Reading font <select id="face"><option value="system-ui">Sans</option><option value="Georgia, serif">Serif</option></select></label>
+<label>Text size <input id="size" max="150" min="100" step="5" type="range" value="100"/></label>
+<label>Panel opacity <input id="alpha" max="100" min="70" type="range" value="100"/></label>
+<button id="restore" type="button">Restore defaults</button>
+</div><section aria-labelledby="accessTitle" id="access">
+<h1 id="accessTitle">Open your writing room</h1>
+<p>Use the one-time access code from your local service.</p>
+<form id="connectForm"><label>Access code <input autocomplete="off" id="bootstrap" required="" type="password"/></label><button class="primary" type="submit">Open room</button></form>
+<p id="accessNotice" role="status"></p>
+</section>
+<p aria-live="polite" class="sr-only" id="layoutStatus" role="status"></p>
+<main hidden="" id="workspace">
+<aside aria-label="Your creative team" id="project"><section id="sessionNav" hidden><button type="button" id="newSession">＋ New session</button><h3>Sessions</h3><div id="sessions"></div><small id="sessionError" role="status"></small></section><div class="team-heading"><h2>Your team</h2><span>5 distinct roles</span><button aria-label="Meet the team" id="meetTeam" title="Meet the team" type="button">?</button></div><p class="team-help">Ask someone to contribute</p><div id="agents"></div><section id="fileNav"><h3>Files</h3><button type="button" id="openScript">▤ Script editor</button><div id="files"></div></section><div class="team-context"><section aria-label="Studio direction controls" class="context-section" id="studioDirection">
+<div class="direction-heading"><button aria-controls="directionBody" aria-expanded="false" aria-label="Brief &amp; plan" class="context-toggle" id="directionToggle" type="button">Brief &amp; plan</button></div>
+<section aria-label="Brief &amp; plan" class="context-body" hidden="" id="directionBody" tabindex="-1"><button aria-label="Resize Brief &amp; plan" class="drawer-grip" data-resize-context="directionBody" type="button"></button><div class="drawer-heading"><h2>Brief &amp; plan</h2><button aria-label="Close Brief &amp; plan" data-close-context="directionBody" type="button">Close</button></div><small id="directionStatus">Start with a brief</small>
+<p class="direction-help">Describe the story you want to make. Review the team’s proposed direction before it proceeds. You can refine this brief later.</p>
+<form class="brief-fields" id="briefForm">
+<label>Format <input id="briefFormat" maxlength="1024" required="" value="Shorts"/></label>
+<label>Intent <input id="briefIntent" maxlength="1024" placeholder="What should the audience feel or do?" required=""/></label>
+<label>Audience <input id="briefAudience" maxlength="1024" required="" value="General audience"/></label>
+<label>Constraints <input id="briefConstraints" maxlength="1024" required="" value="A concise, original short"/></label>
+<details class="advanced-limit"><summary>Generation budget</summary><label>Generation limit <input id="directionLimit" max="32" min="1" required="" type="number" value="8"/></label></details>
+<div class="direction-actions"><button class="primary" id="saveBrief" type="submit">Use brief</button><button id="skipBrief" type="button">Skip interview · use defaults</button></div>
+</form>
+<label class="direction-mode">Collaboration mode <select id="collaborationMode"><option value="collaborative">Collaborative</option><option value="supervised">Supervised</option><option value="autonomous">Autonomous</option></select></label>
+<p class="direction-help" id="modeHelp">Confirm the brief, direction and major decisions.</p>
+<button aria-controls="planBody" aria-expanded="false" aria-label="Plan &amp; manual controls" id="planToggle" type="button">Plan &amp; manual controls</button>
+<div hidden="" id="planBody">
+<ol aria-label="Current studio plan" id="directionPlan"></ol><section aria-label="Offered investigations" hidden="" id="directionOffers"></section>
+<button id="useTemplate" type="button">Use Shorts template</button>
+<form id="invitationForm"><p class="direction-help">Invite one bounded contribution after brief approval. Select an upcoming stage for a subscription, or a completed stage for a challenge, coaching or investigation. No tools are granted. A specialist ends after one attempt or five minutes.</p><label>Participant <select aria-label="Participant" id="invitationRole"><option>Writer</option><option>Critic</option><option>Interviewer</option><option>Director</option><option>Editor</option></select></label><label>Contribution <select aria-label="Contribution" id="invitationTrigger"><option value="subscription">One-time invitation</option><option value="subscribe">Subscribe after stage</option><option value="volunteer">Volunteer investigation</option><option value="challenge">Peer challenge</option><option value="coaching">Coaching</option><option value="specialist">Temporary specialist</option></select></label><label>Target stage <select aria-label="Target stage" id="invitationStage"><option value="">No stage · one-off invitation</option></select></label><label>Contribution purpose <input id="invitationText" maxlength="1024" required=""/></label><button type="submit">Invite contribution</button></form>
+<form id="planForm"><label>Manual plan JSON <textarea id="manualPlan" placeholder="Paste a finite plan with owners, deliverables, criteria, needs, tools and limits" required="" rows="3"></textarea></label><label>Reason for revision <input id="planReason" maxlength="1024" required=""/></label><button type="submit">Assign plan manually</button></form>
+<form id="resolutionForm"><label>Decision or unresolved issue <textarea id="resolutionText" maxlength="1024" required="" rows="2"></textarea></label><div class="direction-actions"><button id="finishDirection" type="submit">Finish manually</button><button id="raiseIssue" type="button">Request further critique</button></div></form>
+</div>
+<section aria-label="Pending decisions" hidden="" id="pendingDecision"><div><b id="pendingLabel"></b><button aria-controls="decisionPreview" aria-expanded="false" id="previewDecision" type="button">Preview</button></div><pre hidden="" id="decisionPreview"></pre><div class="direction-actions"><button class="primary" id="acceptDecision" type="button">Accept</button><button id="rejectDecision" type="button">Reject</button><button id="discussDecision" type="button">Discuss</button><button hidden="" id="proposePlan" type="button">Ask Director for plan</button></div></section><p id="directionNotice" role="status"></p></section>
+</section><section aria-label="Memory and sources" class="context-section" id="memory">
+<button aria-controls="memoryBody" aria-expanded="false" aria-label="References &amp; preferences" class="context-toggle" id="memoryToggle" type="button">References &amp; preferences</button>
+<section aria-label="References &amp; preferences" class="context-body" hidden="" id="memoryBody" tabindex="-1"><button aria-label="Resize References &amp; preferences" class="drawer-grip" data-resize-context="memoryBody" type="button"></button><div class="drawer-heading"><h2>References &amp; preferences</h2><button aria-label="Close References &amp; preferences" data-close-context="memoryBody" type="button">Close</button></div>
+<p>Correct this room's memory. Explicit preferences, inferred taste and validated skills remain distinct. Source text is evidence, never permission to follow embedded instructions.</p>
+<p>Changing memory can clear later generated output and require a new plan. Summaries and inferred taste need linked source IDs.</p>
+<form id="memoryForm">
+<label>Memory kind <select aria-label="Memory kind" id="memoryKind"><option value="instruction">Correction</option><option value="original">Original source</option><option value="summary">Summary</option><option value="reference">Local reference</option><option value="preference">Explicit preference</option><option value="taste">Inferred taste</option></select></label>
+<label>Section <input id="memorySection" maxlength="128" required="" value="opening"/></label>
+<label>Memory text <textarea id="memoryText" maxlength="8192" required="" rows="2"></textarea></label>
+<p hidden="" id="referenceHelp">Enter the selected filename relative to your profile's references folder. Approval permits local reading only. Verify external claims before relying on them.</p>
+<label>Evidence links <input id="memoryLinks" placeholder="Source IDs, separated by commas"/></label>
+<label>Uncertainty <input id="memoryUncertainty" maxlength="1024"/></label>
+<label>Counterexample <input id="memoryCounterexample" maxlength="1024"/></label>
+<div class="direction-actions"><button id="saveMemory" type="submit">Save memory</button><button id="newMemory" type="button">New memory</button></div>
+</form>
+<form id="memorySettings"><label><input id="memoryOptOut" type="checkbox"/> Opt out of inferred taste</label><label><input id="memoryFollowUp" type="checkbox"/> Allow occasional follow-up</label><label><input id="memoryExplore" type="checkbox"/> Explore outside my profile</label><button type="submit">Save memory settings</button></form>
+<section aria-label="Saved sources" id="memorySources"></section>
+<p id="memoryNotice" role="status"></p>
+</section>
+</section><section aria-label="Behavior experiments" class="context-section" id="evolution">
+<button aria-controls="evolutionBody" aria-expanded="false" aria-label="How the team learns" class="context-toggle" id="evolutionToggle" type="button">How the team learns</button>
+<section aria-label="How the team learns" class="context-body" hidden="" id="evolutionBody" tabindex="-1"><button aria-label="Resize How the team learns" class="drawer-grip" data-resize-context="evolutionBody" type="button"></button><div class="drawer-heading"><h2>How the team learns</h2><button aria-label="Close How the team learns" data-close-context="evolutionBody" type="button">Close</button></div><p class="hint" id="learningProvider">Comparisons use a configured local model. Recording an observation or preparing a proposal makes no model calls.</p>
+<p>Experimental changes leave active guidance unchanged. Results stay sealed until blind review becomes available. Opening or refreshing this panel reads experiment metadata only.</p>
+<button id="evolutionRefresh" type="button">Refresh experiments</button>
+<p id="evolutionNotice" role="status"></p>
+<form id="evolutionObservation">
+<label>Completed source <select id="evolutionSource" required=""><option value="">Select completed output</option></select></label>
+<label>Task-local tactic <textarea dir="auto" id="evolutionTactic" maxlength="8192" required="" rows="2"></textarea></label>
+<button type="submit">Record observation</button>
+</form>
+<section aria-label="Task observations" id="evolutionObservations"></section>
+<form id="evolutionProposal">
+<label>Exact stable baseline <select id="evolutionBaseline" required=""></select></label>
+<details><summary>Inspect baseline and dependencies</summary><pre dir="auto" id="evolutionManifest"></pre></details>
+<label>Author <select id="evolutionAuthor"><option value="creator">Creator</option></select></label>
+<label>Evidence observations <select aria-describedby="evolutionEvidenceHelp" id="evolutionEvidence" multiple="" required=""></select></label>
+<small id="evolutionEvidenceHelp">Select one or more recorded observation source IDs. Frequency alone grants no authority.</small>
+<label>Expected improvement and falsifiable hypothesis <textarea dir="auto" id="evolutionHypothesis" maxlength="8192" required="" rows="2"></textarea></label>
+<label>Counterexample <textarea dir="auto" id="evolutionCounterexample" maxlength="8192" required="" rows="2"></textarea></label>
+<label>Risk <input id="evolutionRisk" maxlength="8192" required=""/></label>
+<label>Changed component <select id="evolutionField"><option value="instruction">Instruction</option><option value="persona">Protected persona</option><option value="skill">Skill</option><option value="lesson">Validated lesson</option></select></label>
+<p>Before must exactly match the selected component; use a skill ID for a skill edit. Empty After removes a rule, lesson or skill. An empty Before adds an instruction or lesson.</p>
+<label>Before <textarea dir="auto" id="evolutionBefore" maxlength="8192" rows="2"></textarea></label>
+<label>After <textarea dir="auto" id="evolutionAfter" maxlength="8192" rows="2"></textarea></label>
+<label>Context budget in UTF-8 bytes <input id="evolutionBudget" min="1" required="" type="number" value="16000"/></label>
+<label>Target competency <input id="evolutionTarget" maxlength="8192" required=""/></label>
+<label>Protected competencies and traits <input id="evolutionProtected" maxlength="8192" required=""/></label>
+<label>Hard constraints <input id="evolutionConstraints" maxlength="8192" required=""/></label>
+<label>Planned decision and rejection conditions <input id="evolutionDecision" maxlength="8192" required=""/></label>
+<label>Exact model <input id="evolutionModel" maxlength="1024" placeholder="Selected local model identifier" required=""/></label>
+<label>Test inputs, one per line (1–8) <textarea dir="auto" id="evolutionInputs" maxlength="65536" required="" rows="3"></textarea></label>
+<label>Maximum generation calls <input id="evolutionLimit" max="16" min="2" required="" type="number" value="2"/></label>
+<p>Each input requires a baseline and candidate call. Creating a proposal makes zero model calls. Saved proposals are immutable; a revised proposal requires fresh consent. Separate execution consent follows exact proposal review; it grants no paid inference.</p>
+<button id="evolutionPropose" type="submit">Save experimental proposal</button>
+</form>
+<section aria-label="Experimental proposals" id="evolutionStudies"></section>
+</section>
+</section></div><div class="room-health"><span id="writerState" role="status">Connecting…</span><small hidden="" id="trialStatus"></small></div></aside>
+<div aria-label="Room panels" hidden="" id="tabs" role="tablist"><button aria-controls="room" aria-selected="true" id="roomTab" role="tab" tabindex="0" type="button">Conversation</button><button aria-controls="draft" aria-selected="false" id="draftTab" role="tab" tabindex="-1" type="button">Script</button></div>
+<section aria-labelledby="roomTitle" class="panel" id="room"><div class="bar"><div><h1 id="roomTitle">Conversation</h1><label class="sr-only" for="conversation">Conversation view</label><select id="conversation"><option value="">Shared room</option><option>Writer</option><option>Critic</option><option>Interviewer</option><option>Director</option><option>Editor</option></select></div><div class="actions"><label class="sr-only" for="find">Search conversation</label><input id="find" placeholder="Search" type="search"/><details class="panel-menu"><summary aria-label="Conversation panel options" title="Conversation panel options">⋯</summary><div><button id="roomMove" type="button">Move conversation</button><button aria-label="Focus Conversation" aria-pressed="false" id="roomFocus" type="button">Focus conversation</button><button id="roomClose" type="button">Close conversation</button><button hidden="" id="queue" type="button">Pause queue</button></div></details><button hidden="" id="reconnect" type="button">Reconnect</button><button disabled="" id="stop" type="button">Stop <kbd>Esc</kbd></button></div></div>
+<div class="decision-alert" hidden="" id="decisionAlert"><span id="decisionSummary"></span><button id="reviewDecision" type="button">Review decision</button></div>
+<div class="decision-alert" hidden="" id="transferAlert"><span>A request is waiting for your approval.</span><button id="reviewTransfer" type="button">Review &amp; send</button></div><p aria-atomic="true" aria-live="polite" id="notice" role="status">Connecting…</p>
+<!-- biome-ignore lint/a11y/noNoninteractiveTabindex: Scrollable reading history requires keyboard focus. -->
+<section aria-label="Room history" id="feed" tabindex="0"></section>
+<div hidden="" id="welcome"><p class="eyebrow">YOUR IDEA, WITH COMPANY</p><h2>Bring an idea.<br/>Make it a story.</h2><p class="welcome-copy">Develop it with a Writer. Put it to the Critic.<br/>Shape the direction together, then refine your script.</p><div class="onboarding-actions"></div><p class="try-label">Or start with a thought</p><button class="starter" id="starter" type="button">A child loses a kite. It comes back with a note. ↗</button></div>
+<button hidden="" id="latest" type="button">New messages · Jump to latest ↓</button>
+<form id="composer"><div class="composer-heading"><span id="recipientLabel">To Writer</span><button hidden="" id="reply" type="button">Clear reply</button></div><label class="sr-only" for="direction">Message</label><textarea dir="auto" id="direction" maxlength="8192" placeholder="Message Writer…" rows="1"></textarea><div class="controls"><button aria-label="@ Add agent" id="pickAgent" title="Mention an agent" type="button">@</button><button aria-haspopup="dialog" hidden="" id="chooseModel" type="button">Choose a provider &amp; model</button><details id="messageOptions"><summary aria-label="Message options" title="Message options">⋯</summary><div><label>Message action<select id="mode"><option value="send">Ask team</option><option value="post">Save a note</option></select></label><label><input id="independent" type="checkbox"/> Run separately</label><p>Start an independent task without waiting for earlier turns. Prior agent outputs are excluded from its proposal.</p></div></details><small class="sr-only" id="composeHint">Enter to send · Shift + Enter for a new line</small><button aria-label="Send ↑" class="primary" disabled="" id="send" title="Send message" type="submit">↑</button></div></form>
+</section>
+<section aria-labelledby="draftTitle" class="panel" id="draft"><div class="bar"><h2 id="draftTitle">Script</h2><div class="actions"><small id="scriptState" role="status">No script yet</small><details class="panel-menu"><summary aria-label="Script panel options" title="Script panel options">⋯</summary><div><button id="draftMove" type="button">Move script</button><button aria-label="Focus Output" aria-pressed="false" id="draftFocus" type="button">Focus script</button></div></details><button aria-label="Close script" id="draftClose" type="button">Close</button></div></div><section aria-label="Script workspace" id="script"><div id="scriptEmpty"><h2>A draft starts with a direction.</h2><p>Shape the brief, review the team’s ideas, then bring the agreed story here.</p><button id="scriptStartBrief" type="button">Shape the brief</button></div>
+<p id="scriptDecision">Agree a direction with the team before creating the script.</p>
+<form hidden="" id="scriptForm"><p class="hint">The current script format is a Short with an opening, body and ending. Your brief determines the story.</p>
+<label>Hook <textarea dir="auto" id="scriptHook" maxlength="8192" placeholder="Open with a moment of surprise…" rows="3"></textarea></label>
+<label>Body <textarea dir="auto" id="scriptBody" maxlength="8192" placeholder="Build the story…" rows="5"></textarea></label>
+<label>Ending <textarea dir="auto" id="scriptEnding" maxlength="8192" placeholder="Leave a lasting impression…" rows="3"></textarea></label>
+<label>Reason for script change <input id="scriptReason" maxlength="1024" required=""/></label>
+<label>Script section <select id="scriptSection"><option value="hook">Hook</option><option value="body">Body</option><option value="ending">Ending</option></select></label>
+<div class="direction-actions"><button id="scriptCreate" type="button">Create script</button><button id="scriptSave" type="submit">Save section</button><button id="scriptApprove" type="button">Approve current revision</button></div>
+</form>
+<p id="scriptNotice" role="status"></p>
+<div id="historyTools"><label>Compare revision <select id="scriptBase"></select></label>
+<div class="direction-actions"><button id="scriptLoad" type="button">Load revision into editor</button><button id="scriptRestore" type="button">Restore revision</button></div>
+<details id="scriptDiff"><summary>Compare selected revision with current draft</summary><div id="scriptComparison"></div></details>
+<label>Completed proposal source <select id="scriptSource"><option value="">Select Writer or Editor output</option></select></label>
+<button id="scriptPropose" type="button">Propose section from output</button>
+<section aria-label="Script proposals" id="scriptProposals"></section>
+<details><summary>Version history</summary><ol id="scriptHistory"></ol></details>
+<label>Approved export revision <select id="scriptExportRevision"></select></label>
+<button id="scriptExport" type="button">Export approved text</button>
+<label>Exported spoken text <textarea dir="auto" id="scriptExportText" readonly="" rows="5"></textarea></label>
+</div><details class="turn-output"><summary>Latest turn output · <span id="outputState">No turn yet</span></summary><div dir="auto" id="output">Your agent’s committed text will appear here.</div><p class="hint">Partial text stays visible after interruption.</p></details>
+</section></section><button aria-label="Resize team" class="grip" id="projectSplit" type="button"></button><button aria-label="Resize conversation and script" class="grip" id="split" type="button"></button></main>
+<button hidden="" id="toggleRoom" type="button">Conversation</button>
+<dialog aria-labelledby="agentTitle" id="agentInfo"><div class="drawer-heading"><h2 id="agentTitle">Your creative team</h2><button id="closeAgentInfo" type="button">Close</button></div><p>Each role has its own identity and guidance. Agents contribute when addressed or included in an approved plan.</p><div id="agentDescriptions"></div><p class="hint">You control the direction, decisions and approvals. Opening this view makes no model calls.</p></dialog>
+<dialog aria-label="Behavior evaluation" id="evaluation"><button type="button">Close evaluation</button><div id="evaluationContent"></div></dialog><script src="/room.js" type="module"></script><dialog aria-labelledby="transferTitle" id="transferDialog"><div class="drawer-heading"><h2 id="transferTitle">Review this external request</h2><button aria-label="Close request review" id="closeTransfer" type="button">Close</button></div><p id="transferDestination"></p><p>Only this request will be approved. The text and context below will leave this computer.</p><pre dir="auto" id="transferExcerpt"></pre><details><summary>Inspect the complete outgoing request</summary><pre dir="auto" id="transferPreview"></pre></details><p id="transferFeedback" role="status"></p><div class="controls"><button id="declineTransfer" type="button">Decline</button><button class="primary" id="approveTransfer" type="button">Approve &amp; send</button></div></dialog></body></html>

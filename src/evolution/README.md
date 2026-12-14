@@ -1,25 +1,12 @@
-## Responsibility
+# Behavior experiments and evaluation
 
-Compare behavior revisions without mutating room guidance. Layer 09.1–09.5. No publishing or hosted spending.
+A creator can test a proposed change to an agent’s instructions without changing the active role. The design separates candidate creation, observation, judgment and release.
 
-## Interface
+1. Record an observation linked to a completed turn. [Candidate construction](candidate.ts) validates the proposed change against the selected baseline, including its version and prompt budget.
+2. Authorize the exact plan and start a local run. The [comparison runner](../execution/experiment.ts) uses paired inputs, a fixed model and a finite generation allowance. It rejects a hosted provider and does not retrieve production history.
+3. Inspect blinded pairs and record judgments. [Evaluation](evaluation.ts) controls the assignments and report. The service keeps paired outputs outside the conversation feed.
+4. Review the result before promoting a candidate. [Release handling](../store/evaluation.ts) distinguishes promotion from activation and checks the current version. Restoration, quarantine and dispute are separate operations.
 
-The creator inspects evidence, grants version-bound consent and can dispose of isolated comparisons. Mismatched pins fail closed.
+These experiments compare behavior on selected cases. They do not train model weights or guarantee a better script.
 
-## Dependencies
-
-Use typed manifests and the local provider boundary. No production retrieval in an experiment.
-
-## State and privacy
-
-Keep pair outputs outside room history. Only the creator may request blind review. Reveal assignments only after judgment.
-
-## Verification
-
-Run `npm run test:layer -- 09`, `npm test` and `npm run test:ui`. Include interruption and stale consent.
-
-## Change impact
-
-Recheck behavior pins, storage recovery, approvals, isolation and the web inspector.
-
-Layer 10 · See [evolution](./README.md) for isolated attempts, version-bound authority and concealed judgments.
+Run `npm run test:layer -- 09` and `npm run test:layer -- 10`. Recheck interruption, stale authorization, blind assignment, restoration and queued work when changing any version boundary. The browser journeys are [candidate setup](../../tests/09/ui.cjs) and [review and activation](../../tests/10/ui.cjs).

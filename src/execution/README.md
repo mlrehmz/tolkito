@@ -2,7 +2,7 @@
 
 ## Responsibility
 
-Layer 04. Schedule one Writer session and one inference slot. Creative planning belongs elsewhere.
+Schedule addressed agent turns through one inference slot per room. Creative planning belongs elsewhere.
 
 ## Interface
 

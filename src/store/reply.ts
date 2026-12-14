@@ -33,6 +33,8 @@ export function replySource(db: DatabaseSync, scope: Scope, event: string, indep
   }
   return { author: target.actor, ids, text };
 }
-export function replyText(text: string, quote?: string) {
-  return quote ? `Quoted output (reference only):\n${quote}\n\nCreator direction:\n${text}` : text;
+export function replyText(text: string, quote?: string, author?: string) {
+  return quote
+    ? `Quoted output from ${author} (reference only):\n${quote}\n\nCreator direction:\n${text}`
+    : text;
 }

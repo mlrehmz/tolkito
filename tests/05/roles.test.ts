@@ -31,3 +31,10 @@ test("05.2 detached names and behavior snapshots cannot rewrite pins", () => {
     assert.deepEqual(pin(role, scope), original);
   }
 });
+
+test("05.2 route adjacent and parenthesized mentions without interpreting email", async () => {
+  const { address } = await import("../../src/agents/address.ts");
+  assert.deepEqual(address("(@Critic),@Writer test")?.recipients, ["Critic", "Writer"]);
+  assert.equal(address("Hello,@Unknown"), null);
+  assert.deepEqual(address("notify person@Critic")?.recipients, ["Writer"]);
+});

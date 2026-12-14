@@ -1,4 +1,5 @@
 import type { Scope } from "../studio/contracts.ts";
+import { roster } from "./team.ts";
 
 export type Role = "Writer" | "Critic" | "Interviewer" | "Director" | "Editor";
 export const roles: readonly Role[] = Object.freeze([
@@ -136,7 +137,7 @@ export function pin(role: Role, scope: Scope): BehaviorPin {
     session: `session:${JSON.stringify([scope.project, scope.timeline, id])}`,
     role,
     version: 1,
-    brief: `${role}: ${behavior.mandate} ${behavior.instructions.join(" ")} Only authorized inputs; no permission grants, self-certification or edits to others' work. Example: ${example.input} ${example.output}`,
+    brief: `${role}: ${behavior.mandate} ${behavior.instructions.join(" ")} Only authorized inputs; no permission grants, self-certification or edits to others' work. Example: ${example.input} ${example.output}\n${roster}`,
     ...behavior,
     instructions: [...behavior.instructions, ...boundaries],
     validatedLessons: [],
