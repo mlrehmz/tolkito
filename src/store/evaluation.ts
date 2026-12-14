@@ -21,7 +21,7 @@ type Registry = {
   blocked: { role: Role; version: number }[];
 };
 function registry(db: DatabaseSync): Registry {
-  const row = db.prepare("SELECT value FROM metadata WHERE key='releases'").get();
+  const row = db.prepare("SELECT value FROM main.metadata WHERE key='releases'").get();
   return row ? JSON.parse(String(row.value)) : { releases: [], audit: [], blocked: [] };
 }
 function key(scope: Scope, role: Role) {
@@ -195,7 +195,7 @@ function saveRegistry(
   event: string,
 ) {
   data.audit.push({ event, scope: JSON.stringify(scope), action });
-  db.prepare("INSERT OR REPLACE INTO metadata VALUES('releases',?)").run(JSON.stringify(data));
+  db.prepare("INSERT OR REPLACE INTO main.metadata VALUES('releases',?)").run(JSON.stringify(data));
 }
 export function inspectEvaluation(db: DatabaseSync, scope: Scope, id: string): Result {
   const study = readLab(db).studies.find((s) => s.id === id);

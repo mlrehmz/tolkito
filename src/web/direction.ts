@@ -254,6 +254,7 @@ export function directionControls(
       renderOffers();
       availability();
     },
+    dirty: () => dirty,
     available(value: boolean): void {
       enabled = value;
       availability();

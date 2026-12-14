@@ -86,6 +86,118 @@ function includeDependents(tasks: Task[], affected: Set<string>) {
       if (task.dependency && affected.has(task.dependency)) affected.add(task.id);
   }
 }
+function completedEvidence(db: DatabaseSync, scope: Scope, selectedOutput: string): string[] {
+  const target = db
+    .prepare(
+      `SELECT json_extract(links,'$.attempt') AS attempt,cursor FROM events
+       WHERE id=? AND project=? AND timeline=? AND room=? AND thread=? AND type IN ('batch','completed')`,
+    )
+    .get(selectedOutput, scope.project, scope.timeline, scope.room, scope.thread);
+  if (typeof target?.attempt !== "string" || typeof target.cursor !== "number") return [];
+  const completion = db
+    .prepare(
+      `SELECT cursor FROM events WHERE type='completed' AND project=? AND timeline=? AND room=? AND thread=?
+       AND json_extract(links,'$.attempt')=? AND cursor>=? ORDER BY cursor LIMIT 1`,
+    )
+    .get(scope.project, scope.timeline, scope.room, scope.thread, target.attempt, target.cursor);
+  if (typeof completion?.cursor !== "number") return [];
+  const running = db
+    .prepare(
+      `SELECT links FROM events WHERE type='running' AND project=? AND timeline=? AND room=? AND thread=?
+       AND json_extract(links,'$.attempt')=? AND cursor<? ORDER BY cursor DESC LIMIT 1`,
+    )
+    .get(
+      scope.project,
+      scope.timeline,
+      scope.room,
+      scope.thread,
+      target.attempt,
+      completion.cursor,
+    );
+  if (typeof running?.links !== "string") return [];
+  const links = JSON.parse(running.links);
+  const generation = links && typeof links === "object" ? links.generation : undefined;
+  const evidence = generation && typeof generation === "object" ? generation.evidence : undefined;
+  const used = evidence && typeof evidence === "object" ? evidence.used : undefined;
+  if (!Array.isArray(used)) return [];
+  const ids = new Set<string>();
+  for (const source of used) {
+    if (source && typeof source === "object" && typeof source.id === "string") {
+      ids.add(source.id);
+      if (ids.size >= 128) break;
+    }
+  }
+  return [...ids];
+}
+function selectedReferences(db: DatabaseSync, attempt: string): string[] {
+  const running = db
+    .prepare(`SELECT links FROM events WHERE type='running' AND json_extract(links,'$.attempt')=?`)
+    .get(attempt);
+  if (typeof running?.links !== "string") throw Error("Approval expired");
+  const links = JSON.parse(running.links);
+  const generation = links && typeof links === "object" ? links.generation : undefined;
+  const evidence = generation && typeof generation === "object" ? generation.evidence : undefined;
+  const used = evidence && typeof evidence === "object" ? evidence.used : undefined;
+  if (used === undefined) return [];
+  if (!Array.isArray(used)) throw Error("Approval expired");
+  return [
+    ...new Set(
+      used.flatMap((source) =>
+        source &&
+        typeof source === "object" &&
+        source.kind === "reference" &&
+        typeof source.id === "string"
+          ? [source.id]
+          : [],
+      ),
+    ),
+  ];
+}
+/** Recognize a small opt-in set of short follow-ups; keep general messages independent. */
+function isAnaphoricInstruction(text: string): boolean {
+  if (Buffer.byteLength(text, "utf8") > 256) return false;
+  const normalized = text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[\p{M}\u0640]/gu, "")
+    .replace(/[آأإ]/gu, "ا")
+    .replace(/ى/gu, "ي")
+    .replace(/^(?:@[\p{L}\p{N}_-]+\s*)+/u, "")
+    .replace(/[\p{P}\p{S}]+/gu, " ")
+    .trim();
+  const words = normalized.match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (words.length === 0 || words.length > 12) return false;
+  return (
+    /^(?:please\s+)?(?:make|rewrite|revise|shorten|expand|continue|polish|improve|change|adjust|rework|try)\s+(?:it|that|this|the last one)\b/u.test(
+      normalized,
+    ) ||
+    /^(?:rends|reecris|revise|raccourcis|developpe|continue|ameliore|change|reprends|ajuste)\s+(?:le|la|l|ca|cela|ce|cette|celui ci|celle ci)\b/u.test(
+      normalized,
+    ) ||
+    /^(?:اجعل|اعد صياغ|اختصر|وسع|واصل|تابع|عدل|غير)(?:ها|ه|هذا|ذلك)?(?:\s+(?:اكثر|اقل|اقصر|اطول|اوضح|اجمل).*)?$/u.test(
+      normalized,
+    )
+  );
+}
+function automaticFollowUp(
+  db: DatabaseSync,
+  scope: Scope,
+  role: BehaviorPin["role"],
+  beforeCursor: number,
+  text: string,
+) {
+  if (!isAnaphoricInstruction(text)) return null;
+  const previous = db
+    .prepare(
+      `SELECT id FROM events WHERE type='completed' AND actor=? AND project=? AND timeline=? AND room=? AND thread=?
+       AND cursor<? ORDER BY cursor DESC LIMIT 1`,
+    )
+    .get(role, scope.project, scope.timeline, scope.room, scope.thread, beforeCursor);
+  if (typeof previous?.id !== "string") return null;
+  const quote = replySource(db, scope, previous.id, false);
+  if (!quote?.ids.length || !quote.text) return null;
+  return { quote, anchors: completedEvidence(db, scope, previous.id) };
+}
 export function turns(db: DatabaseSync, scope: Scope) {
   const load = (): Task[] =>
     JSON.parse(
@@ -110,7 +222,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
         : (data.role ?? "system"));
     const result = db
       .prepare(
-        "INSERT INTO events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO main.events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       )
       .run(
         event,
@@ -457,15 +569,25 @@ export function turns(db: DatabaseSync, scope: Scope) {
       const input = t.correction ?? t.message ?? t.id;
       const source = db.prepare("SELECT payload,cursor FROM events WHERE id=?").get(input);
       if (typeof source?.payload !== "string") throw new Error("Missing input");
-      const reply =
+      const explicitReply =
         t.replyTo && !t.correction ? replySource(db, scope, t.replyTo, !!t.independent) : null;
-      if (t.replyTo && !t.correction && !reply) throw new Error("Unavailable reply");
-      let text = replyText(source.payload, reply?.text, reply?.author);
-      const attempt = randomUUID();
+      if (t.replyTo && !t.correction && !explicitReply) throw new Error("Unavailable reply");
       const identity = t.identity ?? selected("Writer");
       const { role } = identity;
-      const brief = teamBrief(identity, t.invited ?? [role], !!t.independent);
       const memory = memoryView(db);
+      const continuation =
+        !t.replyTo &&
+        !t.independent &&
+        !t.stage &&
+        !t.invitation &&
+        !t.correction &&
+        memory.view.followUp
+          ? automaticFollowUp(db, scope, role, Number(source.cursor), source.payload)
+          : null;
+      const quote = explicitReply ?? continuation?.quote ?? null;
+      let text = replyText(source.payload, quote?.text, quote?.author);
+      const attempt = randomUUID();
+      const brief = teamBrief(identity, t.invited ?? [role], !!t.independent);
       const draft =
         !t.stage && !t.invitation && (role === "Writer" || role === "Editor")
           ? scriptState(db)?.view.history.at(-1)
@@ -474,22 +596,27 @@ export function turns(db: DatabaseSync, scope: Scope) {
       let evidence: Generation["evidence"];
       if (memory.view.sources.length || draft) {
         try {
-          checkFiles(db, memory);
           checkTransfer(
             memory.view.sources,
             !!req.local,
-            !!(draft || reply?.text || t.stage || t.invitation),
+            !!(draft || quote?.text || t.stage || t.invitation),
           );
           const compiled = compileContext({
             sources: memory.view.sources,
             scope: JSON.stringify(scope),
             cutoff: memory.cursor,
             query: source.payload,
+            ...(continuation ? { anchors: continuation.anchors } : {}),
             mandatory: text,
             budget: 32768 - Buffer.byteLength(brief),
             hosted: !req.local,
             explore: memory.view.explore,
           });
+          checkFiles(
+            db,
+            memory,
+            compiled.used.filter((item) => item.kind === "reference").map((item) => item.id),
+          );
           text = compiled.text;
           if (Buffer.byteLength(text) + Buffer.byteLength(brief) > 32768) throw Error("narrow");
           const { used, omitted, tokens, reasons } = compiled;
@@ -537,7 +664,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
           pin: identity,
           trigger: t.correction ? "redirect" : (t.trigger ?? "default"),
           independent: t.independent ?? false,
-          sources: [...(reply?.ids ?? t.sources ?? []), input],
+          sources: [...(quote?.ids ?? t.sources ?? []), input],
           rationale: t.correction
             ? "Creator redirected this turn."
             : `Selected ${role} by ${t.trigger ?? "default"}.`,
@@ -565,13 +692,13 @@ export function turns(db: DatabaseSync, scope: Scope) {
     const ref = { role: t.identity?.role ?? "Writer", task: t.id, attempt: req.attempt };
     if (t.state === "running") {
       try {
-        checkFiles(db, memoryView(db));
+        checkFiles(db, memoryView(db), selectedReferences(db, req.attempt));
       } catch {
         t.state = "stopping";
         t.afterStop = "stale";
         save(tasks);
         db.prepare(
-          "UPDATE events SET payload=NULL WHERE type='batch' AND json_extract(links,'$.attempt')=?",
+          "UPDATE main.events SET payload=NULL WHERE type='batch' AND json_extract(links,'$.attempt')=?",
         ).run(req.attempt);
         append("stale", { ...ref, trigger: "reference approval expired" });
         if (t.stage) {

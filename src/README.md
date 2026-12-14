@@ -11,5 +11,6 @@ Start with the [architecture walkthrough](../docs/ARCHITECTURE.md) for an end-to
 | Role instructions or plans                 | [agents](agents/README.md)       | [direction](direction/README.md)       |
 | Retrieval or versioned changes             | [context](context/README.md)     | [scripts](scripts/README.md)           |
 | Candidate comparisons or release decisions | [evolution](evolution/README.md) | [evaluation tests](../tests/10/)       |
+| Timeline forks or script lineage           | [timelines](timelines/README.md) | [timeline tests](../tests/11/)         |
 
 The service uses Node.js and SQLite. Desktop startup uses Playwright Chromium. The browser build bundles the Markdown lexer locally with esbuild. Application modules must remain independent of comparison labs and test fixtures.

@@ -13,6 +13,7 @@ import { formatReply, wordStream } from "./reply.js";
 import { scriptControls } from "./script.js";
 import { files, sessionUi } from "./session-ui.js";
 import { follow } from "./stream.js";
+import { timelineControls } from "./timelines.js";
 import { bindTransfers } from "./transfers.js";
 import { workspaceControls } from "./workspace.js";
 
@@ -54,7 +55,15 @@ const syncModels = bindModels(json, () => {
   void connect(false);
 });
 window.addEventListener("beforeunload", (event) => {
-  if (editor.dirty() || chat.dirty() || script.dirty() || pending) event.preventDefault();
+  if (
+    editor.dirty() ||
+    chat.dirty() ||
+    script.dirty() ||
+    studioDirection.dirty() ||
+    timelines.dirty() ||
+    pending
+  )
+    event.preventDefault();
 });
 const evidence = inspector();
 const studioDirection = directionControls(element("studioDirection"), (action) =>
@@ -95,6 +104,42 @@ const evolution = evolutionControls(
   evaluation.launch,
   evaluation.releases,
 );
+let selectedTimeline: string | undefined;
+const timelines = timelineControls({
+  find: element,
+  read: async (query) => {
+    if (!scope || !connected) return;
+    const result = await command({ ...query, scope });
+    if (result.kind === "timelines" || result.kind === "comparisonView" || result.kind === "error")
+      return result;
+  },
+  send: (action) => {
+    if (action.op === "merge" && script.dirty()) {
+      announce("Save or discard local script changes before merging.");
+      return Promise.resolve();
+    }
+    return submit(action);
+  },
+  switchTo: (id) => {
+    if (saving || pending) return;
+    if (
+      (editor.dirty() ||
+        chat.dirty() ||
+        script.dirty() ||
+        studioDirection.dirty() ||
+        timelines.dirty()) &&
+      !window.confirm("Switch timelines and discard unsaved local changes?")
+    )
+      return;
+    editor.close();
+    chat.reset();
+    view.input.value = "";
+    selectedTimeline = id;
+    connected = false;
+    timelines.reset();
+    void connect(true);
+  },
+});
 let revising = false;
 const editor = messageEditor((data) => {
   if (!scope || !connected || readOnly || saving || pending)
@@ -167,6 +212,10 @@ let readOnly = false;
 let queuePaused = false;
 view.queue.onclick = () => void submit({ op: queuePaused ? "resumeRoom" : "pauseRoom" });
 function controls() {
+  timelines.available(
+    connected && !saving && !pending,
+    connected && !readOnly && !saving && !pending,
+  );
   studioDirection.available(!readOnly && connected && !saving && !pending);
   memory.available(!readOnly && connected && !saving && !pending && cursor >= memoryPending);
   const scriptReady = connected && !saving && !pending && cursor >= scriptPending;
@@ -348,6 +397,24 @@ function apply(event: FeedEvent) {
     controls();
     void connect(false);
     return;
+  }
+  if (
+    event.cursor > replayHead &&
+    (event.type === "withdrawal" || event.trigger === "source withdrawn")
+  ) {
+    // Generated views and their inspectors may contain withdrawn source material.
+    // Preserve creator messages and local drafts while removing cached derivatives.
+    for (const item of turns.values()) {
+      item.stream?.cancel();
+      item.row.remove();
+    }
+    turns.clear();
+    documents.reset();
+    evidence.reset();
+    latestTask = "";
+    activeTask = "";
+    view.output.textContent = "Generated output cleared after a source change.";
+    view.outputState.textContent = "Source changed";
   }
   navigation.observe(event);
   if (event.direction) studioDirection.observe(event.direction);
@@ -547,6 +614,7 @@ function apply(event: FeedEvent) {
     chat.filter(article);
   }
   cursor = event.cursor;
+  timelines.observe(cursor);
   head = Math.max(head, cursor);
   controls();
 }
@@ -579,7 +647,8 @@ async function submit(payload?: Record<string, unknown>) {
   try {
     const result = await command(pending);
     if (result.kind === "receipt") {
-      head = Math.max(head, result.cursor);
+      if (operation !== "fork") head = Math.max(head, result.cursor);
+      timelines.settled(operation, result);
       if (operation === "evolve") evolution.settled(true);
       if (operation === "memory") memoryPending = Math.max(memoryPending, result.cursor);
       if (operation === "script") {
@@ -606,6 +675,7 @@ async function submit(payload?: Record<string, unknown>) {
       else if (operation === "stop") announce("Stopping · awaiting provider termination");
       else announce("Saved · following committed updates");
     } else {
+      if (result.kind === "error") timelines.settled(operation, result);
       if (revising) {
         editor.failed("Revision could not be saved. Review the message and retry.");
         revising = false;
@@ -642,6 +712,8 @@ function scheduleReconnect() {
 function revokeProjection() {
   editor.close();
   revising = false;
+  timelines.reset();
+  selectedTimeline = undefined;
   transfers.stop();
   navigation.revoke();
   chat.reset();
@@ -684,10 +756,14 @@ async function connect(fresh: boolean) {
   const controller = new AbortController();
   subscription = controller;
   try {
-    const result = await command({ op: "open" });
+    const result = await command({
+      op: "open",
+      ...(selectedTimeline ? { timeline: selectedTimeline } : {}),
+    });
     if (controller.signal.aborted) return;
     if (result.kind !== "room") throw new Error("Room unavailable");
     scope = result.scope;
+    timelines.activate(scope.timeline);
     const capabilities = await command({ op: "capabilities" });
     if (controller.signal.aborted) return;
     if (capabilities.kind === "capabilities") {
@@ -711,6 +787,7 @@ async function connect(fresh: boolean) {
       }
     }
     head = result.cursor;
+    timelines.observe(result.cursor);
     replayHead = result.cursor;
     view.access.hidden = true;
     view.workspace.hidden = false;

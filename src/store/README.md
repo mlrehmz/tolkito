@@ -51,3 +51,28 @@ Script commands commit the latest projection and a receipt in one transaction. E
 Layer 09 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
 
 Layer 10 · See [evolution](../evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
+
+## Layer 11 · Timeline persistence · in progress
+
+`branches` stores each timeline's parent, committed fork cutoff and earliest supported cursor. The first Layer 11 startup of a legacy profile creates a closed pre-upgrade SQLite image and applies the versioned `timelineSchema` extension marker in one transaction. Earlier events lack historical brief, preference and agent-pin checkpoints, so cutoffs before the recorded earliest supported cursor are denied rather than assigned fabricated inherited state. The core profile `user_version` remains unchanged.
+
+`forkState` captures branch checkpoints for script, brief/direction, memory and agent pins. `branchData` stores branch-local projections. `fork` uses parent pointers and a cutoff; it does not copy room events or active work. `compare` produces a scoped read-only view and short-lived review token. `merge` rechecks source and target heads, branch access and exact script content inside the caller's transaction, appends one attributed two-parent script revision and records its event receipt atomically. Project allowance and scheduler state remain shared across branches.
+
+`revokeTimeline` removes the branch and its descendants from the active catalog, clears their local state, and invalidates derived merged script content. Restored profiles reconcile source-branch revocations before returning reads. The focused regression confirms an approved merged export is withdrawn from a restored root backup. The Layer 11 gate remains in progress until cumulative, browser, privacy and other exit checks pass; see [timeline tests](../../tests/11/README.md) and the [timeline domain](../timelines/README.md).
+
+## Timeline upgrade and projections
+
+The timeline extension has its own version marker inside the existing core
+schema. Its first upgrade creates a closed preupgrade SQLite image, then adds
+its tables and version marker in one transaction. Existing profile history stays
+readable. Historical forks on upgraded profiles begin at the first timeline
+checkpoint because earlier schemas did not preserve every prior memory or brief
+state. Fresh profiles retain those checkpoints from creation.
+
+One worker selects a bounded ancestor prefix and branch metadata for each
+request. Origin checks prevent descendants from modifying inherited notes.
+Unchanged checkpoint values are deduplicated. Branches share one scheduler slot,
+queue bound, provider allowance and project generation allowance. Global
+quarantine is read from the project registry. Explicit source withdrawal clears
+descendants and copied script lineage and also applies when a backup reenters
+service. Preupgrade images remain private recovery artifacts in the profile.

@@ -99,8 +99,8 @@ export function clearDerived(db: DatabaseSync, invalid?: string[]) {
   if (typeof first !== "number") return false;
   redactScriptSources(db, first);
   forgetStudies(db, first);
-  db.prepare(`UPDATE events SET payload=NULL, links=json_remove(links,'$.generation','$.direction')
- WHERE cursor>=? AND (type IN ('batch','running','direction') OR (type='queued' AND actor='system'))`).run(
+  db.prepare(`UPDATE main.events SET payload=NULL, links=json_remove(links,'$.generation','$.direction')
+ WHERE cursor IN (SELECT cursor FROM events WHERE cursor>=?) AND (type IN ('batch','running','direction') OR (type='queued' AND actor='system'))`).run(
     first,
   );
   resetPlan(db);
@@ -121,8 +121,11 @@ export function resetPlan(db: DatabaseSync) {
 function root(db: DatabaseSync) {
   return join(dirname(String(db.prepare("PRAGMA database_list").get()?.file)), "references");
 }
-export function checkFiles(db: DatabaseSync, state: State) {
-  for (const file of Object.values(state.files ?? {})) {
-    if (readReference(root(db), file.name).hash !== file.hash) throw Error("Approval expired");
+export function checkFiles(db: DatabaseSync, state: State, selected?: readonly string[]) {
+  const files = state.files ?? {};
+  for (const id of selected ?? Object.keys(files)) {
+    const file = files[id];
+    if (!file || readReference(root(db), file.name).hash !== file.hash)
+      throw Error("Approval expired");
   }
 }

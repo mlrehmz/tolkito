@@ -9,6 +9,11 @@ export type Revision = {
   source: string;
   restored?: number;
   section?: Section;
+  merge?: {
+    timeline: string;
+    revision: number;
+    sections: Partial<Record<Section, { author: string; revision: number }>>;
+  };
 };
 export type Proposal = {
   id: string;

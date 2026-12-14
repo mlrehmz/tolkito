@@ -41,3 +41,5 @@ Layer 08 · See [script revisions](../src/scripts/README.md) for approved export
 Layer 09 · See [evolution](../src/evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
 
 Layer 10 · See [evolution](../src/evolution/README.md) for isolated attempts, version-bound authority and concealed judgments.
+
+Layer 11 · See [timelines](../src/timelines/README.md) for fork cutoffs, branch isolation, reviewed script merges and attribution. Cases are pending implementation; no live inference is required.

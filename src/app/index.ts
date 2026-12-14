@@ -110,6 +110,8 @@ export async function openApp(
           };
         }
         if (request && result.kind === "receipt") {
+          for (const task of result.stoppedTasks ?? []) runner?.stop(task, result.cursor);
+          for (const study of result.stoppedStudies ?? []) runner?.dispose(study);
           if (request.op === "evolve") {
             if (request.action.kind === "run") runner?.wake();
             if (request.action.kind === "dispose") runner?.dispose(request.action.id);

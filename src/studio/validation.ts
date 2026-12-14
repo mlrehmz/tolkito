@@ -126,6 +126,8 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
   if (op === "capabilities" && only(input, "op")) return { op };
   if (op === "layout" && only(input, "op", "settings") && validLayout(input.settings))
     return { op, settings: input.settings };
+  if (op === "open" && only(input, "op", "timeline") && identifier(input.timeline))
+    return { op, timeline: input.timeline };
   if (op === "open" && only(input, "op")) return { op };
   if (
     op === "backup" &&
@@ -139,6 +141,9 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
   const { id, expected, text } = input;
   const { project, timeline, room, thread } = input.scope;
   const target = { project, timeline, room, thread };
+  if (op === "timelines" && only(input, "op", "scope")) return { op, scope: target };
+  if (op === "compare" && only(input, "op", "scope", "source") && identifier(input.source))
+    return { op, scope: target, source: input.source };
   if (op === "evaluation" && only(input, "op", "scope", "id") && identifier(id))
     return { op, scope: target, id };
   if (op === "releases" && only(input, "op", "scope")) return { op, scope: target };
@@ -181,6 +186,48 @@ export function parseRequest(input: unknown): Request | { op: "capabilities" } |
   if (op === "preview" && identifier(input.event) && only(input, "op", "scope", "event"))
     return { op, scope: target, event: input.event };
   if (!identifier(id) || !cursor(expected)) return null;
+  const base = { scope: target, id, expected };
+  const keys = ["op", "scope", "id", "expected"];
+  if (
+    op === "fork" &&
+    only(input, ...keys, "name", "cutoff") &&
+    cursor(input.cutoff) &&
+    typeof input.name === "string" &&
+    input.name.trim() &&
+    input.name.length <= 48 &&
+    [...input.name].every((c) => c.charCodeAt(0) >= 32)
+  )
+    return { ...base, op, name: input.name.trim(), cutoff: input.cutoff };
+  if (
+    op === "revokeTimeline" &&
+    only(input, ...keys, "source", "confirm") &&
+    identifier(input.source) &&
+    input.confirm === true
+  )
+    return { ...base, op, source: input.source, confirm: true };
+  if (
+    op === "merge" &&
+    only(input, ...keys, "review", "sections", "reason", "confirm") &&
+    input.confirm === true &&
+    typeof input.review === "string" &&
+    input.review.length <= 1024 &&
+    typeof input.reason === "string" &&
+    input.reason.trim() &&
+    input.reason.length <= 512 &&
+    Array.isArray(input.sections) &&
+    input.sections.length > 0 &&
+    input.sections.length <= 3 &&
+    new Set(input.sections).size === input.sections.length &&
+    input.sections.every((k) => ["hook", "body", "ending"].includes(k))
+  )
+    return {
+      ...base,
+      op,
+      review: input.review,
+      sections: input.sections,
+      reason: input.reason,
+      confirm: true,
+    };
   if (
     op === "evaluate" &&
     only(input, "op", "scope", "id", "expected", "action") &&

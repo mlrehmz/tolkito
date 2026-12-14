@@ -133,12 +133,137 @@ test("07.4 approved reference requires unchanged bytes and local transport", asy
   await writeFile(file, "Orchard notes");
   await r.issue(save("sample", "sample.txt", "all", "reference"));
   await r.issue({ op: "send", text: "Orchard" });
-  await r.until("completed");
+  const events = await r.until("completed");
   assert.match(inputs[0] ?? "", /Orchard notes/);
+  assert.deepEqual(
+    events.find((event) => event.generation)?.generation?.evidence?.used.map(({ id }) => id),
+    ["sample"],
+  );
   await writeFile(file, "Changed");
   await r.issue({ op: "send", text: "Orchard" });
   await r.until("blocked");
   assert.equal(inputs.length, 1);
+});
+test("07.4 an expired unused reference does not block a self-contained generation", async (t) => {
+  const inputs: string[] = [];
+  const r = await room(t, { ...scripted(inputs), local: true });
+  const dir = join(r.dir, "references");
+  await mkdir(dir);
+  const file = join(dir, "orchard.txt");
+  await writeFile(file, "Orchard count at first frost");
+  await r.issue(save("orchard", "orchard.txt", "all", "reference"));
+  await writeFile(file, "Superseded Orchard count");
+  await r.issue({ op: "send", text: "Write a monologue about a violinist" });
+  const events = await r.until("completed");
+  assert.match(inputs[0] ?? "", /violinist/);
+  assert.doesNotMatch(inputs[0] ?? "", /Orchard/);
+  assert.deepEqual(events.find((event) => event.generation)?.generation?.evidence?.used, []);
+});
+test("07.2 a short anaphoric follow-up carries same-role output and its evidence manifest", async (t) => {
+  const inputs: string[] = [];
+  const r = await room(t, scripted(inputs));
+  await r.issue(
+    save("coat", "The child hangs her yellow raincoat by the station door.", "all", "original"),
+  );
+  await r.issue({
+    op: "memory",
+    action: { kind: "settings", explore: false, optOut: false, followUp: true },
+  });
+  await r.issue({ op: "send", text: "Write about the raincoat at the station door" });
+  const first = (await r.until("completed")).findLast((event) => event.type === "completed");
+  assert.ok(first);
+  await r.issue({ op: "send", text: "Make it more haunting" });
+  const events = await r.until("completed", 2);
+  assert.match(inputs[1] ?? "", /yellow raincoat/);
+  assert.match(inputs[1] ?? "", /derived response/);
+  const latest = events.findLast((event) => event.type === "running");
+  assert.deepEqual(
+    latest?.generation?.evidence?.used.map((source) => source.id),
+    ["coat"],
+  );
+  await r.issue({ op: "send", text: "Make it more haunting", replyTo: first.event });
+  const explicit = await r.until("completed", 3);
+  assert.match(inputs[2] ?? "", /derived response/);
+  assert.doesNotMatch(inputs[2] ?? "", /yellow raincoat|station door/);
+  assert.deepEqual(
+    explicit.findLast((event) => event.type === "running")?.generation?.evidence?.used,
+    [],
+  );
+  await r.issue({
+    op: "send",
+    text: "Make it more haunting",
+    replyTo: first.event,
+    independent: true,
+  });
+  const independent = await r.until("completed", 4);
+  assert.doesNotMatch(inputs[3] ?? "", /yellow raincoat|station door|derived response/);
+  assert.deepEqual(
+    independent.findLast((event) => event.type === "running")?.generation?.evidence?.used,
+    [],
+  );
+});
+test("07.2 an anaphoric mention cannot carry another role's completed output", async (t) => {
+  const inputs: string[] = [];
+  const r = await room(t, scripted(inputs));
+  await r.issue(
+    save("coat", "The child hangs her yellow raincoat by the station door.", "all", "original"),
+  );
+  await r.issue({
+    op: "memory",
+    action: { kind: "settings", explore: false, optOut: false, followUp: true },
+  });
+  await r.issue({ op: "send", text: "Write about the raincoat at the station door" });
+  await r.until("completed");
+  await r.issue({ op: "send", text: "@Editor make it shorter" });
+  const events = await r.until("completed", 2);
+  assert.doesNotMatch(inputs[1] ?? "", /derived response|yellow raincoat|station door/);
+  assert.deepEqual(
+    events.findLast((event) => event.type === "running")?.generation?.evidence?.used,
+    [],
+  );
+});
+test("07.2 short French and Arabic anaphora continue the same visible turn", async (t) => {
+  const inputs: string[] = [];
+  const r = await room(t, scripted(inputs));
+  await r.issue(save("coat", "Le manteau jaune attend près de la porte.", "all", "original"));
+  await r.issue({
+    op: "memory",
+    action: { kind: "settings", explore: false, optOut: false, followUp: true },
+  });
+  await r.issue({ op: "send", text: "Écris une scène sur le manteau jaune" });
+  await r.until("completed");
+  await r.issue({ op: "send", text: "Rends-le plus sombre" });
+  await r.until("completed", 2);
+  await r.issue({ op: "send", text: "اجعلها أقصر" });
+  const events = await r.until("completed", 3);
+  assert.match(inputs[1] ?? "", /Le manteau jaune|derived response/);
+  assert.match(inputs[2] ?? "", /Le manteau jaune|derived response/);
+  assert.deepEqual(
+    events
+      .findLast((event) => event.type === "running")
+      ?.generation?.evidence?.used.map(({ id }) => id),
+    ["coat"],
+  );
+});
+test("07.2 a fresh standalone request does not carry room evidence history", async (t) => {
+  const inputs: string[] = [];
+  const r = await room(t, scripted(inputs));
+  await r.issue(
+    save("coat", "The child hangs her yellow raincoat by the station door.", "all", "original"),
+  );
+  await r.issue({
+    op: "memory",
+    action: { kind: "settings", explore: false, optOut: false, followUp: true },
+  });
+  await r.issue({ op: "send", text: "Write about the raincoat at the station door" });
+  await r.until("completed");
+  await r.issue({ op: "send", text: "Write a fresh scene about a lighthouse" });
+  const events = await r.until("completed", 2);
+  assert.doesNotMatch(inputs[1] ?? "", /yellow raincoat|station door/);
+  assert.deepEqual(
+    events.findLast((event) => event.type === "running")?.generation?.evidence?.used,
+    [],
+  );
 });
 test("07.5 taste keeps uncertainty and counterexamples until opt-out", async (t) => {
   const r = await room(t);
