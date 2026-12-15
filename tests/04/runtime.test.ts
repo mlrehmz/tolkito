@@ -768,3 +768,20 @@ test("04.4 automatic runtime dispatches without approval while enforcing its dur
   }, /allowance/);
   assert.equal(calls, 1);
 });
+
+test("hosted output limits retain confirmed usage and mark partial responses", async (t) => {
+  const runtime = openInference(profile(t), {
+    env: { ...env, TOLKITO_REQUEST_LIMIT: "2" },
+    fetch: async () =>
+      new Response(complete.replace('"stop"', '"length"'), {
+        headers: { "content-type": "text/event-stream" },
+      }),
+  });
+  t.after(() => runtime.close());
+  await runtime.execute({ action: "select", provider: "groq", model: "openai/gpt-oss-20b" });
+  assert.deepEqual((await send(runtime, "limited")).at(-1), {
+    type: "done",
+    tokens: 12,
+    truncated: true,
+  });
+});

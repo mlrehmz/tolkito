@@ -131,11 +131,24 @@ test("06.3 reveal permits targeted debate, retains dissent and stops for approva
   await vote(s);
   await s.until("completed", 2);
   assert(!calls[1]?.includes("Take 1"));
+  assert.match(calls[1] ?? "", /Recipient: Critic[\s\S]*A surprising ending/);
+  assert.match(calls[1] ?? "", /Independent stage/);
   await vote(s);
   await s.until("completed", 6);
-  assert.match(calls[2] ?? "", /Take 1/);
-  assert.match(calls[3] ?? "", /Take 3/);
+  assert.match(calls[2] ?? "", /Writer · writer \(direct prerequisite\)\nTake 1/);
+  assert.match(calls[2] ?? "", /Critic · critic \(direct prerequisite\)\nTake 2/);
+  assert.match(calls[3] ?? "", /Writer · writer \(supporting background\)\nTake 1/);
+  assert.match(calls[3] ?? "", /Critic · objection \(direct prerequisite\)\nTake 3/);
+  assert.match(calls[4] ?? "", /Writer · defense \(direct prerequisite\)\nTake 4/);
+  assert.doesNotMatch(calls[5] ?? "", /Critic · followup/);
   assert.match(calls[5] ?? "", /Take 5/);
+  const events = await s.feed();
+  const objection = events.find((event) => event.generation?.trigger === "objection");
+  const prerequisites = events.filter((event) => event.type === "completed").slice(0, 2);
+  assert.deepEqual(
+    objection?.generation?.sources?.slice(0, -1),
+    prerequisites.map(({ event }) => event),
+  );
   const v = await view(s);
   assert.equal(v.used, 6);
   assert.match(v.pending?.preview ?? "", /Take 3.*Take 6/s);
@@ -153,6 +166,79 @@ test("06.3 material issue adds one last critique before Director rationale", asy
   await s.until("completed", 7);
   assert.match(calls[5] ?? "", /Unreliable source/);
   assert.equal((await view(s)).used, 7);
+});
+
+test("an approved stage can consult a teammate and receives the actual reply before it continues", async (t) => {
+  const calls: string[] = [];
+  const s = await room(t, {
+    model: "fixture",
+    async *stream({ text }) {
+      calls.push(text);
+      const answer =
+        calls.length === 3
+          ? "The opening needs a clearer benefit.\nConsult Editor: Can you suggest a clearer opening?"
+          : calls.length === 4
+            ? "Start with the walking reminder.\nConsult Writer: Run a second review."
+            : `Take ${calls.length}`;
+      yield { type: "delta", text: answer, sequence: 1 };
+      yield { type: "done", tokens: 2 };
+    },
+  });
+  await s.issue({ action: start });
+  await vote(s);
+  await s.until("completed", 2);
+  await vote(s);
+  const events = await s.until("completed", 8);
+  assert.match(calls[3] ?? "", /Critic[\s\S]*Can you suggest a clearer opening\?/);
+  assert.match(calls[4] ?? "", /Editor[\s\S]*Start with the walking reminder/);
+  assert.match(calls[5] ?? "", /Take 5/);
+  assert.match(
+    calls[5] ?? "",
+    /Editor · consultation for objection[\s\S]*Start with the walking reminder/,
+  );
+  const editor = events.find((event) => event.role === "Editor" && event.type === "completed");
+  const defense = events.find((event) => event.generation?.trigger === "defense");
+  assert.ok(editor && defense?.generation?.sources?.includes(editor.event));
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "queued" && event.trigger === "peer consultation" && event.role === "Editor",
+    ),
+  );
+  assert.ok(
+    events.some(
+      (event) =>
+        event.type === "queued" && event.trigger === "peer reply" && event.role === "Critic",
+    ),
+  );
+  assert.equal((await view(s)).used, 8);
+  assert.equal(
+    events.filter((event) => event.type === "queued" && event.trigger === "peer consultation")
+      .length,
+    1,
+  );
+});
+
+test("a peer request cannot consume the budget needed to finish the approved plan", async (t) => {
+  const calls: string[] = [];
+  const s = await room(t, {
+    model: "fixture",
+    async *stream({ text }) {
+      calls.push(text);
+      const attempt = calls.length;
+      const suffix = attempt <= 3 ? "\nConsult Editor: Please review this." : "";
+      yield { type: "delta", sequence: 1, text: `Contribution ${attempt}${suffix}` };
+      yield { type: "done", tokens: 2 };
+    },
+  });
+  await s.issue({ action: { ...start, limit: 6 } });
+  await vote(s);
+  await s.until("completed", 2);
+  await vote(s);
+  const events = await s.until("completed", 6);
+  assert.equal(events.filter((event) => event.trigger === "peer consultation").length, 0);
+  assert.equal(calls.length, 6);
+  assert.equal((await view(s)).pending?.label, "Approve decision");
 });
 test("06.4 budget survives template fallback and refuses further dispatch", async (t) => {
   const calls: string[] = [];
@@ -458,4 +544,92 @@ test("06.4 a volunteered investigation is offered only after reveal and needs cr
   await s.until("completed", 3);
   assert.match(calls[2] ?? "", /Verify the meter/);
   assert.equal((await view(s)).offers?.length, 0);
+});
+
+test("Director delegation and progress answers report recorded work without dispatching a model", async (t) => {
+  const calls: string[] = [];
+  const s = await room(t, script(calls));
+  await s.issue({
+    op: "send",
+    text: "@Director Do I need to prompt each agent one by one?",
+  });
+  let events = await s.until("completed");
+  assert.match(
+    events.findLast((event) => event.type === "batch")?.text ?? "",
+    /No team plan is running/,
+  );
+  assert.deepEqual(calls, []);
+  await s.issue({ action: start });
+  await vote(s);
+  await s.until("completed", 3);
+  await s.issue({
+    op: "send",
+    text: "@Director I can't see the progress. What are you doing right now?",
+  });
+  events = await s.until("completed", 4);
+  const progress = events.findLast((event) => event.type === "batch")?.text ?? "";
+  assert.match(progress, /Choose direction/);
+  assert.match(progress, /Writer/);
+  assert.match(progress, /Critic/);
+  await s.issue({ op: "send", text: "ok", recipients: ["Director"] });
+  events = await s.until("completed", 5);
+  assert.match(events.findLast((event) => event.type === "batch")?.text ?? "", /Choose direction/);
+  assert.equal(calls.length, 2);
+});
+
+test("Meadowbox follow-up keeps the original brief and status checks do not invent assignments", async (t) => {
+  const calls: string[] = [];
+  const s = await room(t, {
+    model: "fixture",
+    async *stream({ text }) {
+      calls.push(text);
+      yield { type: "delta", sequence: 1, text: "When the basil is ready and" };
+      yield { type: "done", tokens: 512, truncated: true };
+    },
+  });
+  await s.issue({
+    op: "send",
+    text: "@Interviewer Write a Meadowbox Reel. End with Grow herbs. Share seeds.",
+  });
+  const events = await s.until("interrupted");
+  assert.equal(events.at(-1)?.trigger, "output limit");
+  assert.doesNotMatch(calls[0] ?? "", /Give the creator a concrete next step/);
+  const batch = events.find((event) => event.type === "batch");
+  assert.ok(batch);
+  await s.issue({ op: "send", replyTo: batch.event, text: "and what ?" });
+  await s.until("interrupted", 2);
+  assert.match(calls[1] ?? "", /Meadowbox Reel/);
+  assert.match(calls[1] ?? "", /When the basil is ready and/);
+  for (const text of ["@Critic are you working right now ?", "@Writer what is going on?"]) {
+    await s.issue({ op: "send", text });
+  }
+  assert.equal(calls.length, 2);
+  const history = await s.feed();
+  assert.deepEqual(
+    history.filter((event) => event.type === "completed").map((event) => event.role),
+    ["Critic", "Writer"],
+  );
+});
+
+test("creative directions about progress still reach the writer", async (t) => {
+  const calls: string[] = [];
+  const s = await room(t, script(calls));
+  await s.issue({
+    op: "send",
+    text: "@Writer Write a scene where we show the progress of a runner.",
+  });
+  await s.until("completed");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0] ?? "", /progress of a runner/);
+});
+
+test("acknowledging another role does not replay the Director's status", async (t) => {
+  const calls: string[] = [];
+  const s = await room(t, script(calls));
+  await s.issue({ op: "send", text: "@Director what's going on?" });
+  await s.until("completed");
+  assert.equal(calls.length, 0);
+  await s.issue({ op: "send", text: "ok", recipients: ["Editor"] });
+  await s.until("completed", 2);
+  assert.equal(calls.length, 1);
 });

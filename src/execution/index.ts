@@ -47,6 +47,7 @@ export function scheduler(store: Store, provider: Provider) {
       return writes;
     }
     let tokens: number | undefined;
+    let truncated = false;
     let notDispatched = false;
     try {
       if (expired()) {
@@ -66,6 +67,7 @@ export function scheduler(store: Store, provider: Provider) {
         expired();
         if (part.type === "done") {
           tokens = part.tokens;
+          truncated = !!part.truncated;
           break;
         }
         if (controller.signal.aborted || part.sequence <= received) continue;
@@ -92,6 +94,7 @@ export function scheduler(store: Store, provider: Provider) {
     if (!closed)
       await store.internal({
         op: "finish",
+        ...(truncated ? { truncated: true as const } : {}),
         attempt,
         ...(notDispatched ? { notDispatched: true as const } : {}),
         ...(tokens === undefined || (!saved && !controller.signal.aborted) ? {} : { tokens }),

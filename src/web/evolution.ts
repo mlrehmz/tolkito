@@ -289,7 +289,12 @@ export function evolutionControls(
   return {
     available,
     observe(event: FeedEvent) {
-      if (event.type === "completed" && event.role && !completed.has(event.event)) {
+      if (
+        event.type === "completed" &&
+        event.trigger !== "workspace status" &&
+        event.role &&
+        !completed.has(event.event)
+      ) {
         completed.set(event.event, event.role);
         option(source, event.event, `${event.role} · ${event.event}`);
         option(author, event.event, `${event.role} · ${event.event}`);

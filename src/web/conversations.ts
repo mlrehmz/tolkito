@@ -1,6 +1,7 @@
 import type { Role } from "../studio/contracts.js";
 
-type Draft = { text: string; search: string; top: number; reply?: string; independent: boolean };
+type Reply = { id: string; role: Role };
+type Draft = { text: string; search: string; top: number; reply?: Reply; independent: boolean };
 export function conversations(feed: HTMLElement, input: HTMLTextAreaElement) {
   const picker = document.querySelector<HTMLSelectElement>("#conversation");
   const search = document.querySelector<HTMLInputElement>("#find");
@@ -8,8 +9,9 @@ export function conversations(feed: HTMLElement, input: HTMLTextAreaElement) {
   const reply = document.querySelector<HTMLButtonElement>("#reply");
   if (!picker || !search || !independent || !reply) throw Error("Missing conversation controls");
   const drafts = new Map<string, Draft>();
-  let view = "",
-    target = "";
+  let view = "";
+  let target: Reply | undefined;
+  let recent: { role: Role; id?: string } | undefined;
   const filter = (row: HTMLElement) => {
     row.hidden = !!(
       (view && !row.dataset.roles?.split(",").includes(view)) ||
@@ -19,18 +21,19 @@ export function conversations(feed: HTMLElement, input: HTMLTextAreaElement) {
   function refresh() {
     for (const row of feed.querySelectorAll<HTMLElement>("article")) filter(row);
   }
-  const setReply = (id: string) => {
-    target = id;
-    reply.hidden = !id;
+  const setReply = (value?: Reply) => {
+    target = value;
+    reply.hidden = !value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  reply.onclick = () => setReply("");
+  reply.onclick = () => setReply();
   search.oninput = refresh;
   picker.onchange = () => {
     drafts.set(view, {
       text: input.value,
       search: search.value,
       top: feed.scrollTop,
-      reply: target,
+      ...(target ? { reply: target } : {}),
       independent: independent.checked,
     });
     view = picker.value;
@@ -38,11 +41,15 @@ export function conversations(feed: HTMLElement, input: HTMLTextAreaElement) {
     input.value = draft?.text ?? "";
     search.value = draft?.search ?? "";
     independent.checked = draft?.independent ?? false;
-    setReply(draft?.reply ?? "");
+    setReply(draft?.reply);
     refresh();
     feed.scrollTop = draft?.top ?? feed.scrollHeight;
   };
   return {
+    remember(value?: typeof recent) {
+      recent = value;
+    },
+    recipient: () => recent?.role,
     filter,
     carryToShared() {
       if (!view) return true;
@@ -72,17 +79,18 @@ export function conversations(feed: HTMLElement, input: HTMLTextAreaElement) {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       return true;
     },
-    reply(id: string) {
-      setReply(id);
+    reply(id: string, role: Role) {
+      setReply({ id, role });
       input.focus();
     },
+    replyRole: () => target?.role,
     dirty: () => !!input.value || [...drafts].some(([id, draft]) => id !== view && !!draft.text),
     current: () => view,
     acknowledge(origin: string, text: unknown) {
       if (origin === view) {
         if (input.value.trim() !== text) return;
         input.value = "";
-        setReply("");
+        setReply();
         independent.checked = false;
         return;
       }
@@ -94,16 +102,25 @@ export function conversations(feed: HTMLElement, input: HTMLTextAreaElement) {
       }
     },
     reset() {
+      recent = undefined;
       drafts.clear();
       search.value = "";
       input.value = "";
-      setReply("");
+      setReply();
       independent.checked = false;
     },
     fields() {
+      const recipient = view || recent?.role;
+      const follow =
+        !target &&
+        recent &&
+        recipient === recent.role &&
+        !independent.checked &&
+        /^(?:and what|what next|continue|go on|finish it)[?!. ]*$/i.test(input.value.trim());
       return {
-        ...(view && !target ? { recipients: [view as Role] } : {}),
-        ...(target ? { replyTo: target } : {}),
+        ...(recipient && !target ? { recipients: [recipient as Role] } : {}),
+        ...(follow && recent?.id ? { replyTo: recent.id } : {}),
+        ...(target ? { replyTo: target.id } : {}),
         ...(independent.checked ? { independent: true } : {}),
       };
     },

@@ -2,9 +2,20 @@ import type { FeedEvent } from "../studio/contracts.js";
 export function inspector() {
   const attempts = new Map<string, { body: HTMLElement; start: FeedEvent }>();
   const sources = new Map<string, string>();
+  const partial = new Map<string, string>();
   function observe(event: FeedEvent, row?: HTMLElement) {
     if (event.text !== undefined && event.type !== "message") sources.set(event.event, event.text);
     if (!event.attempt || !row) return;
+    if (event.type === "batch" && event.text) {
+      const accumulated = (partial.get(event.attempt) ?? "") + event.text;
+      if (accumulated.length <= 32000) partial.set(event.attempt, accumulated);
+    }
+    if (event.type === "completed") {
+      const text = partial.get(event.attempt);
+      if (text) sources.set(event.event, text);
+    }
+    if (["completed", "cancelled", "uncertain", "interrupted", "stale"].includes(event.type))
+      partial.delete(event.attempt);
     if (event.generation) {
       const details = document.createElement("details");
       const summary = document.createElement("summary");
@@ -62,6 +73,7 @@ export function inspector() {
     observe,
     reset() {
       sources.clear();
+      partial.clear();
       attempts.clear();
     },
   };

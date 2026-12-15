@@ -10,7 +10,7 @@ The initial persistence operations are `open`, `post`, `read`, `preview`, `delet
 
 The profile must be a private directory owned by the current operating-system user; the store refuses symlinks and unsafe directory permissions. A separate SQLite file holds an exclusive transaction for the worker lifetime. A second live owner fails without displacing the first. OS lock release permits reopen after process loss without PID-based takeover races.
 
-The writer requires WAL, FULL synchronization, foreign keys, FTS5 and SQLite >= 3.51.3. Startup checks the actual build and modes. Schema 1 stores project/timeline/room/thread parents, events, receipts, typed causal links and content-free deletion markers. Unsupported schema versions and nonempty unversioned databases are refused without repair. No upgrade migration currently exists; a future migration must back up before changing existing schema and retain this persistence suite.
+The writer requires WAL, FULL synchronization, foreign keys, FTS5 and SQLite >= 3.51.3. Startup checks the actual build and modes. Schema 1 stores project/timeline/room/thread parents, events, receipts, typed causal links and content-free deletion markers. Unsupported schema versions and nonempty unversioned databases are refused without repair. The timeline extension has a separate version marker and takes a private backup before upgrading the profile.
 
 A command receipt and its event commit together. Identical authorized requests return the original receipt even after the head changes. Changed request content conflicts. Scope components must all match before receipt or state disclosure. A deleted message's old post receipt is denied. Deletion command receipts remain replayable. The worker serializes operations and the owner caps pending requests at 128. Closing uses a separate control message and drains accepted work. Backup destination failures leave live edits available. After a live persistence failure new mutations stop; committed history remains readable if storage still permits it. No payloads or profile paths are logged.
 
@@ -60,19 +60,14 @@ Layer 10 · See [evolution](../evolution/README.md) for isolated attempts, versi
 
 `revokeTimeline` removes the branch and its descendants from the active catalog, clears their local state, and invalidates derived merged script content. Restored profiles reconcile source-branch revocations before returning reads. The focused regression confirms an approved merged export is withdrawn from a restored root backup. The Layer 11 gate remains in progress until cumulative, browser, privacy and other exit checks pass; see [timeline tests](../../tests/11/README.md) and the [timeline domain](../timelines/README.md).
 
-## Timeline upgrade and projections
+## Queue and withdrawal guarantees
 
-The timeline extension has its own version marker inside the existing core
-schema. Its first upgrade creates a closed preupgrade SQLite image, then adds
-its tables and version marker in one transaction. Existing profile history stays
-readable. Historical forks on upgraded profiles begin at the first timeline
-checkpoint because earlier schemas did not preserve every prior memory or brief
-state. Fresh profiles retain those checkpoints from creation.
+The worker counts actual assignments after routing inside the command transaction. A multi-agent mention can create several assignments. A workspace status reply takes no queue slot. The project-wide ceiling is 128 outstanding assignments. When the shared generation allowance runs out, the scheduler marks queued turns stale and rejects new generation requests. Status remains available.
 
-One worker selects a bounded ancestor prefix and branch metadata for each
-request. Origin checks prevent descendants from modifying inherited notes.
-Unchanged checkpoint values are deduplicated. Branches share one scheduler slot,
-queue bound, provider allowance and project generation allowance. Global
-quarantine is read from the project registry. Explicit source withdrawal clears
-descendants and copied script lineage and also applies when a backup reenters
-service. Preupgrade images remain private recovery artifacts in the profile.
+Withdrawal follows both parents of merged revisions across timelines. The store clears affected revisions, approvals, proposals and historical script checkpoints. It walks recorded generation inputs in commit order to invalidate outputs that used those revisions and replies that quoted those outputs. Active requests are fenced before cancellation. Creator-authored copies outside recorded provenance and files already exported to disk require separate handling.
+
+## Conversation and collaboration
+
+The composer keeps the latest direct recipient. Explicit replies select their author, and the opt-in follow-up lookup skips operational status messages. A provider length stop retains the partial output and confirmed usage. Continuing a direct reply quotes its last committed batch. A partial studio contribution cannot advance the plan.
+
+Only a dependent stage in an approved plan can request a consultation. The scheduler reserves room for the peer response and the original contributor's return, with one consultation per plan. Independent proposals stay separate. The store records the peer's question and answer, then supplies that evidence to downstream stages with a dependency on the consulted contribution.

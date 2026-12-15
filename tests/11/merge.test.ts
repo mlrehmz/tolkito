@@ -396,7 +396,20 @@ test("11.3 stale source and revoked source reviews cannot merge", async (t) => {
 test("11.5 source withdrawal removes an approved merge from a restored root backup", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "timeline-merge-backup-"));
   const destination = join(directory, "before-withdrawal");
-  const app = await openApp(directory);
+  let inFlight: AbortSignal | undefined;
+  const app = await openApp(directory, undefined, {
+    model: "echo-script",
+    async *stream({ text, signal }) {
+      if (text.includes("Hold this draft")) {
+        inFlight = signal;
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+      }
+      yield { type: "delta", text, sequence: 1 };
+      yield { type: "done", tokens: 10 };
+    },
+  });
   let image: Awaited<ReturnType<typeof openApp>> | undefined;
   t.after(async () => {
     await image?.close();
@@ -442,6 +455,14 @@ test("11.5 source withdrawal removes an approved merge from a restored root back
   assert.equal(fork.kind, "receipt");
   const source = await app.execute({ op: "open", timeline: fork.event });
   assert.equal(source.kind, "room");
+  const sibling = await issue(main, {
+    op: "fork",
+    cutoff: beforeFork.cursor,
+    name: "Third cut",
+  });
+  assert.equal(sibling.kind, "receipt");
+  const third = await app.execute({ op: "open", timeline: sibling.event });
+  assert.equal(third.kind, "room");
   const secret = "Source-only ending marker 11-merge-backup";
   await issue(source.scope, {
     op: "script",
@@ -478,6 +499,42 @@ test("11.5 source withdrawal removes an approved merge from a restored root back
   const revision = merged.events.findLast((event) => event.script)?.script?.history.at(-1);
   assert.ok(revision);
   await issue(main, { op: "script", action: { kind: "approve", base: revision.id } });
+  const relay = await app.execute({ op: "compare", scope: third.scope, source: main.timeline });
+  assert.equal(relay.kind, "comparisonView");
+  const forwarded = await issue(third.scope, {
+    op: "merge",
+    review: relay.review,
+    sections: ["ending"],
+    confirm: true,
+    reason: "Keep the close",
+  });
+  assert.equal(forwarded.kind, "receipt");
+  await issue(third.scope, { op: "script", action: { kind: "approve", base: 2 } });
+  const copy = await app.execute({ op: "export", scope: third.scope, revision: 2 });
+  assert.equal(copy.kind, "export");
+  assert.ok(copy.text.includes(secret));
+  const relayScope = third.scope;
+  async function generate(text: string, replyTo?: string) {
+    const result = await issue(relayScope, {
+      op: "send",
+      text,
+      ...(replyTo ? { replyTo, recipients: ["Critic"] } : {}),
+    });
+    assert.equal(result.kind, "receipt");
+    for (let i = 0; i < 200; i++) {
+      const feed = await app.execute({ op: "feed", scope: relayScope, after: result.cursor });
+      assert.equal(feed.kind, "feed");
+      const done = feed.events.find((e) => e.type === "completed");
+      if (done) {
+        assert.ok(feed.events.some((e) => e.type === "batch" && e.text?.includes(secret)));
+        return done.event;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw Error("Expected a completed draft");
+  }
+  const draft = await generate("@Writer read the current script");
+  await generate("Review the ending", draft);
   assert.deepEqual(await app.execute({ op: "backup", destination }), { kind: "backup" });
   image = await openApp(destination);
   assert.deepEqual(await image.execute({ op: "export", scope: main, revision: revision.id }), {
@@ -486,6 +543,13 @@ test("11.5 source withdrawal removes an approved merge from a restored root back
     text: [lines.hook, lines.body, secret].join("\n"),
   });
 
+  assert.equal(
+    (await issue(relayScope, { op: "send", text: "@Writer Hold this draft" })).kind,
+    "receipt",
+  );
+  for (let i = 0; i < 200 && !inFlight; i++)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(inFlight);
   const current = await app.execute({ op: "open", timeline: main.timeline });
   assert.equal(current.kind, "room");
   assert.equal(
@@ -502,10 +566,20 @@ test("11.5 source withdrawal removes an approved merge from a restored root back
     "receipt",
   );
 
+  assert.equal(inFlight.aborted, true);
   assert.deepEqual(await image.execute({ op: "export", scope: main, revision: revision.id }), {
     kind: "error",
     code: "denied",
   });
+  for (const profile of [app, image]) {
+    assert.deepEqual(await profile.execute({ op: "export", scope: third.scope, revision: 2 }), {
+      kind: "error",
+      code: "denied",
+    });
+    const history = await profile.execute({ op: "feed", scope: third.scope, after: 0 });
+    assert.equal(history.kind, "feed");
+    assert.ok(!JSON.stringify(history).includes(secret));
+  }
   const afterWithdrawal = await image.execute({ op: "feed", scope: main, after: 0 });
   assert.equal(afterWithdrawal.kind, "feed");
   assert.doesNotMatch(JSON.stringify(afterWithdrawal), /Source-only ending marker 11-merge-backup/);

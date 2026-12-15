@@ -14,7 +14,8 @@ export type Provider = {
     attempt: string;
     signal: AbortSignal;
   }): AsyncIterable<
-    { type: "delta"; text: string; sequence: number } | { type: "done"; tokens: number }
+    | { type: "delta"; text: string; sequence: number }
+    | { type: "done"; tokens: number; truncated?: boolean }
   >;
 };
 
@@ -81,7 +82,7 @@ export function localProvider(endpoint: string, model: string): Provider {
         let sequence = 0;
         let receivedBytes = 0;
         let tokens: number | undefined;
-        let finished = false;
+        let finished: string | undefined;
         try {
           for (;;) {
             input.signal.throwIfAborted();
@@ -111,7 +112,11 @@ export function localProvider(endpoint: string, model: string): Provider {
                 if (tokens === undefined || !finished) throw new Error("Provider outcome unknown");
                 const suffix = visible.finish();
                 if (suffix) yield { type: "delta", text: suffix, sequence: ++sequence };
-                yield { type: "done", tokens };
+                yield {
+                  type: "done",
+                  tokens,
+                  ...(finished === "length" ? { truncated: true } : {}),
+                };
                 return;
               }
               const value: unknown = JSON.parse(data);
@@ -133,7 +138,7 @@ export function localProvider(endpoint: string, model: string): Provider {
                     !["stop", "length"].includes(choice.finish_reason)
                   )
                     throw new Error("Provider outcome unknown");
-                  finished = true;
+                  finished = choice.finish_reason;
                 }
                 if (
                   choice.delta.content !== undefined &&

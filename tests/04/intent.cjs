@@ -127,6 +127,8 @@ const { chromium } = require("playwright-core");
     assert(await page.locator("#briefIntent").isVisible());
     await page.locator('[data-close-context="directionBody"]').click();
     assert.equal(await page.locator("#roomFocus").getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".panel-menu").first().getAttribute("open"), null);
+    await page.locator(".panel-menu summary").first().click();
     await page.locator("#roomFocus").click();
     await page.locator(".panel-menu summary").first().click();
     await page.setViewportSize({ width: 390, height: 768 });

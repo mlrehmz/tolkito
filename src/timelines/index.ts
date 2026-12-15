@@ -11,6 +11,7 @@ export type Timeline = {
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Request, Result } from "../studio/contracts.ts";
+import { withdrawOutput } from "./withdraw-output.ts";
 
 type Branch = Timeline & { born: number };
 export function catalog(db: DatabaseSync): Branch[] {
@@ -218,47 +219,49 @@ export function revoke(db: DatabaseSync, scope: Scope, source: string) {
     db.prepare("DELETE FROM branchData WHERE branch=?").run(id);
     db.prepare("DELETE FROM forkState WHERE branch=?").run(id);
   }
-  // Accepted text retains source lineage. Withdraw every affected revision rather
-  // than permitting a restore/export of an unapproved replacement.
-  for (const b of catalog(db)) {
-    for (const table of ["branchData", "main.metadata"]) {
-      const rows =
-        table === "branchData"
-          ? db
-              .prepare("SELECT key,value FROM branchData WHERE branch=? AND key='script'")
-              .all(b.scope.timeline)
-          : b.parent
-            ? []
-            : db.prepare("SELECT key,value FROM main.metadata WHERE key='script'").all();
-      for (const row of rows) {
-        const saved = JSON.parse(String(row.value));
-        let affected = false;
-        const tainted = new Set<number>();
-        for (const r of saved.view.history)
-          if (
-            (r.merge && ids.has(r.merge.timeline)) ||
-            tainted.has(r.parent) ||
-            tainted.has(r.restored)
-          ) {
-            r.lines = { hook: "", body: "", ending: "" };
-            tainted.add(r.id);
-            affected = true;
-          }
-        if (affected) {
-          saved.view.approved = [];
-          saved.view.proposals = [];
-          const value = JSON.stringify(saved);
-          if (table === "branchData")
-            db.prepare("UPDATE branchData SET value=? WHERE branch=? AND key='script'").run(
-              value,
-              b.scope.timeline,
-            );
-          else db.prepare("UPDATE main.metadata SET value=? WHERE key='script'").run(value);
-          // Old checkpoints may contain copied text. Drop them to prevent resurrection.
-          db.prepare("DELETE FROM forkState WHERE branch=? AND key='script'").run(b.scope.timeline);
-        }
+  // A revision can be merged again into an unrelated branch. Follow both parents
+  // before writing any redactions, independent of branch creation order.
+  const scripts = new Map<string, { branch: Branch; saved: { event: string; view: ScriptView } }>();
+  const children = new Map<string, string[]>();
+  const withdrawn = new Set<string>();
+  const key = (branch: string, revision: number) => JSON.stringify([branch, revision]);
+  function link(parent: string, child: string) {
+    const list = children.get(parent) ?? [];
+    list.push(child);
+    children.set(parent, list);
+  }
+  for (const branch of catalog(db)) {
+    const id = branch.scope.timeline;
+    const raw = state(db, id, "script");
+    if (!raw) continue;
+    const saved: { event: string; view: ScriptView } = JSON.parse(raw);
+    scripts.set(id, { branch, saved });
+    for (const revision of saved.view.history) {
+      const child = key(id, revision.id);
+      if (revision.parent) link(key(id, revision.parent), child);
+      if (revision.restored) link(key(id, revision.restored), child);
+      if (revision.merge) {
+        const source = revision.merge;
+        if (ids.has(source.timeline)) withdrawn.add(child);
+        else link(key(source.timeline, source.revision), child);
       }
     }
+  }
+  // Set iteration also visits newly added descendants, once each.
+  for (const parent of withdrawn)
+    for (const child of children.get(parent) ?? []) withdrawn.add(child);
+  if (withdrawn.size) withdrawOutput(db, (id, revision) => withdrawn.has(key(id, revision)));
+  for (const [id, { branch, saved }] of scripts) {
+    const affected = saved.view.history.filter((revision) => withdrawn.has(key(id, revision.id)));
+    if (!affected.length) continue;
+    for (const revision of affected) revision.lines = { hook: "", body: "", ending: "" };
+    saved.view.approved = [];
+    saved.view.proposals = [];
+    const value = JSON.stringify(saved);
+    if (branch.parent)
+      db.prepare("UPDATE branchData SET value=? WHERE branch=? AND key='script'").run(value, id);
+    else db.prepare("UPDATE main.metadata SET value=? WHERE key='script'").run(value);
+    db.prepare("DELETE FROM forkState WHERE branch=? AND key='script'").run(id);
   }
   return true;
 }

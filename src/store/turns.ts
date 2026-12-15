@@ -12,6 +12,7 @@ import { checkTransfer } from "../policy/context.ts";
 import { requiresApproval } from "../policy/stages.ts";
 import type { FeedEvent, Generation, Request, Result, Scope } from "../studio/contracts.ts";
 import { direction } from "./direction.ts";
+import { directorStatus, isStatusQuestion } from "./director.ts";
 import { evaluate, blocked as versionBlocked } from "./evaluation.ts";
 import { change, claimStudy, settle } from "./evolution.ts";
 import { checkFiles, editMemory, memoryView, resetPlan } from "./memory.ts";
@@ -21,6 +22,8 @@ import { saveScript, scriptState } from "./scripts.ts";
 export type Task = {
   id: string;
   stage?: string;
+  peerRequest?: { original: string; draft: string; question: string };
+  peerReturn?: boolean;
   invitation?: string;
   expires?: number;
   sources?: string[];
@@ -42,7 +45,7 @@ export type Internal =
   | { op: "settle"; id: string; result: { pairs: Pair[]; attempts: number; reason?: string } }
   | { op: "claim"; local?: boolean; model: string }
   | { op: "publish"; attempt: string; sequence: number; text: string }
-  | { op: "finish"; attempt: string; tokens?: number; notDispatched?: true };
+  | { op: "finish"; attempt: string; tokens?: number; truncated?: true; notDispatched?: true };
 export type Outcome =
   | { kind: "checkpoint" }
   | { kind: "comparison"; study: Candidate }
@@ -190,6 +193,7 @@ function automaticFollowUp(
   const previous = db
     .prepare(
       `SELECT id FROM events WHERE type='completed' AND actor=? AND project=? AND timeline=? AND room=? AND thread=?
+       AND json_extract(links,'$.trigger') IS NOT 'workspace status'
        AND cursor<? ORDER BY cursor DESC LIMIT 1`,
     )
     .get(role, scope.project, scope.timeline, scope.room, scope.thread, beforeCursor);
@@ -197,6 +201,49 @@ function automaticFollowUp(
   const quote = replySource(db, scope, previous.id, false);
   if (!quote?.ids.length || !quote.text) return null;
   return { quote, anchors: completedEvidence(db, scope, previous.id) };
+}
+/** Resolve a team request against the cited turn or the adjacent creator message. */
+function priorCreatorMessage(
+  db: DatabaseSync,
+  scope: Scope,
+  beforeCursor: number,
+  role: BehaviorPin["role"],
+  text: string,
+  replyTo?: string,
+) {
+  const scoped = [scope.project, scope.timeline, scope.room, scope.thread] as const;
+  const prior = replyTo
+    ? db
+        .prepare(
+          `SELECT q.id,q.payload,json_extract(q.links,'$.recipients') AS recipients FROM events q
+         WHERE q.project=? AND q.timeline=? AND q.room=? AND q.thread=? AND q.cursor<?
+         AND q.type='queued' AND q.actor='creator' AND q.id=(
+           SELECT json_extract(r.links,'$.generation.input') FROM events r JOIN events outcome
+           ON json_extract(r.links,'$.attempt')=json_extract(outcome.links,'$.attempt')
+           AND r.project=outcome.project AND r.timeline=outcome.timeline
+           AND r.room=outcome.room AND r.thread=outcome.thread AND r.cursor<outcome.cursor
+           WHERE r.type='running' AND outcome.id=?
+         )`,
+        )
+        .get(...scoped, beforeCursor, replyTo)
+    : db
+        .prepare(
+          `SELECT id,payload,json_extract(links,'$.recipients') AS recipients FROM events
+       WHERE project=? AND timeline=? AND room=? AND thread=? AND cursor<?
+       AND type='queued' AND actor='creator' AND id=json_extract(links,'$.message')
+       ORDER BY cursor DESC LIMIT 1`,
+        )
+        .get(...scoped, beforeCursor);
+  const recipients = typeof prior?.recipients === "string" ? JSON.parse(prior.recipients) : [];
+  const brief =
+    Array.isArray(recipients) &&
+    recipients.includes(role) &&
+    typeof prior?.payload === "string" &&
+    typeof prior.id === "string" &&
+    Buffer.byteLength(prior.payload) + Buffer.byteLength(text) <= 30000
+      ? { id: prior.id, text: prior.payload }
+      : null;
+  return brief;
 }
 export function turns(db: DatabaseSync, scope: Scope) {
   const load = (): Task[] =>
@@ -274,6 +321,9 @@ export function turns(db: DatabaseSync, scope: Scope) {
     const snapshot = pin(role, scope);
     db.prepare("INSERT INTO metadata VALUES(?,?)").run(key, JSON.stringify(snapshot));
     return snapshot;
+  }
+  function projectExhausted() {
+    return !!db.prepare("SELECT 1 FROM projectAllowance WHERE id=1 AND used>=cap").get();
   }
   function paused() {
     return db.prepare("SELECT value FROM metadata WHERE key='paused'").get()?.value === "yes";
@@ -379,8 +429,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
       return append(pause ? "roomPaused" : "roomResumed", {}, req.id);
     }
     if (req.op === "send") {
-      const budget = studio.load()?.view;
-      if (budget && budget.used >= budget.limit) return { kind: "error", code: "unavailable" };
+      const state = studio.load();
       if (req.dependsOn && !tasks.some((t) => t.id === req.dependsOn && !t.stage && !t.invitation))
         return { kind: "error", code: "denied" };
       const reply = req.replyTo ? replySource(db, scope, req.replyTo, !!req.independent) : null;
@@ -390,6 +439,56 @@ export function turns(db: DatabaseSync, scope: Scope) {
       const route = address(req.text, req.recipients, reply?.author);
       if (!route) return { kind: "error", code: "invalid" };
       const { recipients, trigger } = route;
+      const singleRole =
+        recipients.length === 1 && !req.dependsOn && !req.independent ? recipients[0] : undefined;
+      const acknowledgingStatus =
+        singleRole &&
+        /^(?:ok(?:ay)?|uhum|thanks)[.! ]*$/iu.test(req.text.trim()) &&
+        db
+          .prepare(
+            `SELECT actor=? AND json_extract(links,'$.trigger')='workspace status' AS matched FROM events
+             WHERE project=? AND timeline=? AND room=? AND thread=?
+             AND type='completed' AND (? IS NULL OR id=?) ORDER BY cursor DESC LIMIT 1`,
+          )
+          .get(
+            singleRole,
+            scope.project,
+            scope.timeline,
+            scope.room,
+            scope.thread,
+            req.replyTo ?? null,
+            req.replyTo ?? null,
+          )?.matched === 1;
+      if (singleRole && (isStatusQuestion(req.text) || acknowledgingStatus)) {
+        const message = randomUUID();
+        const attempt = randomUUID();
+        const receipt = append(
+          "queued",
+          {
+            task: message,
+            message,
+            role: singleRole,
+            recipients,
+            text: req.text,
+            trigger: "workspace status",
+            ...(req.replyTo ? { replyTo: req.replyTo } : {}),
+            ...(req.revisionOf ? { revisionOf: req.revisionOf } : {}),
+          },
+          req.id,
+          message,
+        );
+        const ref = {
+          task: message,
+          attempt,
+          role: singleRole,
+          trigger: "workspace status",
+        };
+        append("batch", { ...ref, sequence: 1, text: directorStatus(state, tasks, singleRole) });
+        append("completed", ref);
+        return receipt;
+      }
+      if (projectExhausted() || (state && state.view.used >= state.view.limit))
+        return { kind: "error", code: "unavailable" };
       if (tasks.length + recipients.length > 128) return { kind: "error", code: "unavailable" };
       const message = randomUUID();
       let cursor = 0;
@@ -516,7 +615,9 @@ export function turns(db: DatabaseSync, scope: Scope) {
     if (req.op === "claim") {
       if (paused() || tasks.some((t) => ["running", "stopping", "uncertain"].includes(t.state)))
         return idle;
-      const study = claimStudy(db);
+      // Exhausted sibling timelines must still settle their pending work.
+      const exhausted = projectExhausted();
+      const study = !exhausted && claimStudy(db);
       if (study) return { kind: "comparison", study };
       let state = studio.load();
       const streak = Number(
@@ -546,21 +647,27 @@ export function turns(db: DatabaseSync, scope: Scope) {
         save(tasks);
       }
       for (const task of tasks) {
-        if (task.state !== "queued" || !state) continue;
+        if (task.state !== "queued") continue;
         if (
-          state.view.used >= state.view.limit ||
+          exhausted ||
+          (state && state.view.used >= state.view.limit) ||
           (task.expires && (task.attempt || Date.now() >= task.expires))
         ) {
           task.state = "stale";
-          append("stale", { task: task.id, trigger: task.expires ? "expired" : "budget" });
+          append("stale", {
+            task: task.id,
+            trigger: task.expires && !exhausted ? "expired" : "budget",
+          });
           save(tasks);
           if (state && task.stage) {
             state.view.status = "Budget exhausted. Resolve manually.";
+            state.view.canInvite = false;
             studio.save(state);
             append("direction", { direction: state.view });
           }
         }
       }
+      if (exhausted) return idle;
       const t = choose(
         tasks.filter((t) => t.state === "queued" && !t.dependency),
         streak,
@@ -575,7 +682,28 @@ export function turns(db: DatabaseSync, scope: Scope) {
       const identity = t.identity ?? selected("Writer");
       const { role } = identity;
       const memory = memoryView(db);
+      const direct = !t.independent && !t.stage && !t.invitation && !t.correction;
+      const direction = source.payload
+        .replace(/@[a-z]+/gi, " ")
+        .replace(/\s+/gu, " ")
+        .trim();
+      const handoff =
+        direct &&
+        /\b(?:work(?:ing)? on|start|continue) (?:it|this|that) with (?:the|your|our) team\b/iu.test(
+          direction,
+        );
+      const briefReply =
+        direct &&
+        !!t.replyTo &&
+        (role === "Interviewer" ||
+          role === "Director" ||
+          /^(?:and what|continue|go on|finish it)[?!. ]*$/iu.test(direction));
+      const prior =
+        handoff || briefReply
+          ? priorCreatorMessage(db, scope, Number(source.cursor), role, source.payload, t.replyTo)
+          : null;
       const continuation =
+        !handoff &&
         !t.replyTo &&
         !t.independent &&
         !t.stage &&
@@ -586,6 +714,37 @@ export function turns(db: DatabaseSync, scope: Scope) {
           : null;
       const quote = explicitReply ?? continuation?.quote ?? null;
       let text = replyText(source.payload, quote?.text, quote?.author);
+      let handoffBrief: string | undefined;
+      if (briefReply && !handoff && prior && Buffer.byteLength(text + prior.text) < 29000) {
+        text = `Original creator request (preserve these constraints):\n${prior.text}\n\n${text}`;
+        handoffBrief = prior.id;
+      }
+      if (handoff) {
+        const guidance = prior
+          ? "Use the creator's brief below. Propose a short handoff in your own voice: who you would consult, what question the team should debate, who drafts and reviews, and what the creator will receive. Ask at most one question, only if it blocks progress. Point to Plan team discussion under the Interviewer's reply, or suggest asking the Director from the brief. Present this as proposed work; only the creator can invite teammates."
+          : "Ask which brief the creator means and suggest using Reply on the relevant turn. Do not invent a brief or report work as assigned.";
+        const proposalInput = prior
+          ? `${guidance}\n\nPrevious creator message:\n${prior.text}\n\n${quote ? text : `Current creator direction:\n${source.payload}`}`
+          : `${guidance}\n\n${text}`;
+        if (Buffer.byteLength(proposalInput) <= 31000) {
+          text = proposalInput;
+          handoffBrief = prior?.id;
+        }
+      } else if (
+        role === "Director" &&
+        !t.stage &&
+        !t.invitation &&
+        Buffer.byteLength(text) <= 27000
+      ) {
+        text = `For coordination and progress, use only the workspace record below. A chat reply cannot dispatch teammates or set a future alert. Tell the creator how to use Brief & plan. Keep their requested deliverable and supplied product facts. Do not invent product names, capabilities, market-first claims, or health outcomes. If they request only a script, return the script without starting a team workflow.\n\nWorkspace record:\n${directorStatus(state, tasks)}\n\nCreator request and quoted context:\n${text}`;
+      } else if (
+        role === "Interviewer" &&
+        !t.stage &&
+        !t.invitation &&
+        Buffer.byteLength(text) <= 30000
+      ) {
+        text = `Speak directly to the creator in a natural voice. Answer the latest request first. If they ask for a script and give enough detail, deliver only the script. Preserve exact opening and closing lines, actions in order, and supplied product facts. Never add unsupported claims, availability or links. Ask one short question only when essential information is missing. For a continuation, finish the unfinished thought without repeating the draft or interview. Discuss team assignments only when requested. Keep the reply concise and finish within 300 words.\n\n${text}`;
+      }
       const attempt = randomUUID();
       const brief = teamBrief(identity, t.invited ?? [role], !!t.independent);
       const draft =
@@ -655,6 +814,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
         attempt,
         role,
         generation: {
+          ...(handoffBrief ? { handoffBrief } : {}),
           ...(draft ? { scriptBase: draft.id } : {}),
           ...(evidence ? { evidence } : {}),
           model: req.model,
@@ -664,7 +824,11 @@ export function turns(db: DatabaseSync, scope: Scope) {
           pin: identity,
           trigger: t.correction ? "redirect" : (t.trigger ?? "default"),
           independent: t.independent ?? false,
-          sources: [...(quote?.ids ?? t.sources ?? []), input],
+          sources: [
+            ...(handoffBrief ? [handoffBrief] : []),
+            ...(quote?.ids ?? t.sources ?? []),
+            input,
+          ],
           rationale: t.correction
             ? "Creator redirected this turn."
             : `Selected ${role} by ${t.trigger ?? "default"}.`,
@@ -723,30 +887,33 @@ export function turns(db: DatabaseSync, scope: Scope) {
       req.tokens === undefined
         ? "uncertain"
         : (t.afterStop ??
-          (req.notDispatched
-            ? "cancelled"
-            : t.expires && Date.now() >= t.expires
-              ? "stale"
-              : "completed"));
+          (req.truncated
+            ? "interrupted"
+            : req.notDispatched
+              ? "cancelled"
+              : t.expires && Date.now() >= t.expires
+                ? "stale"
+                : "completed"));
     if (t.state === "completed")
       for (const dependent of tasks) if (dependent.dependency === t.id) delete dependent.dependency;
     save(tasks);
     const receipt = append(t.state, {
       ...ref,
       ...(req.tokens === undefined ? {} : { tokens: req.tokens }),
+      ...(req.truncated && !t.afterStop ? { trigger: "output limit" } : {}),
     });
-    if (t.stage && t.state === "uncertain" && !t.afterStop) {
+    if (t.stage && (t.state === "uncertain" || req.truncated) && !t.afterStop) {
       const session = studio.load();
       if (session) {
-        session.view.status =
-          "Outcome uncertain. Confirm termination and replan or resolve manually.";
+        session.view.status = req.truncated
+          ? "Output limit reached. Review the partial contribution and replan."
+          : "Outcome uncertain. Confirm termination and replan or resolve manually.";
         session.view.canInvite = canInvite(session);
         studio.save(session);
         append("direction", { direction: session.view });
       }
     }
-    if (t.stage && t.state === "completed")
-      return studio.complete(tasks, t.stage, receipt.event, ref);
+    if (t.stage && t.state === "completed") return studio.complete(tasks, t, receipt.event, ref);
     return receipt;
   }
   function recover() {

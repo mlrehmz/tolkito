@@ -19,9 +19,13 @@ const { chromium } = require("playwright-core");
     model: "scripted-local",
     async *stream({ text }) {
       calls.push(text);
+      const peerCall =
+        text.startsWith("Recipient: Writer · Stage: defense") && text.includes("Consult <Role>")
+          ? "\nConsult Editor: Does the opening deliver the promise?"
+          : "";
       yield {
         type: "delta",
-        text: `Creative proposal ${calls.length}: ${text.slice(-40)}${calls.length === 1 ? "\nVolunteer: Verify the gardening claim" : ""}`,
+        text: `Creative proposal ${calls.length}: ${text.slice(-40)}${calls.length === 1 ? "\nVolunteer: Verify the gardening claim" : ""}${peerCall}`,
         sequence: 1,
       };
       if (holdNext) {
@@ -43,12 +47,29 @@ const { chromium } = require("playwright-core");
     await page.getByLabel("Access code").fill(service.bootstrap);
     await page.getByRole("button", { name: "Open room", exact: true }).click();
     await page.locator("#workspace").waitFor({ state: "visible" });
-    await page.locator("#directionToggle").click();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.locator("#openScript").click();
+    await page.getByRole("button", { name: "How the team learns", exact: true }).click();
+    const draft = await page.locator("#draft").boundingBox();
+    const inspector = await page.locator("#evolutionBody").boundingBox();
+    assert.ok(draft && inspector && draft.x + draft.width <= inspector.x + 1);
+    await page
+      .locator("#evolutionBody")
+      .getByRole("button", { name: "Close How the team learns", exact: true })
+      .click();
+    await page.locator("#draftClose").click();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.locator("#direction").fill("@Director What are you doing right now?");
+    await page.locator("#send").click();
+    const status = page.locator("article[data-task]").last();
+    await status.getByText("No team plan is running.", { exact: false }).waitFor();
+    assert.equal(await page.locator("#files button").count(), 0);
+    await status.getByRole("button", { name: "Open team plan" }).click();
     assert.equal(await page.getByLabel("Format").inputValue(), "Shorts");
     assert.equal(await page.getByLabel("Collaboration mode").isDisabled(), true);
     await page.getByLabel("Intent", { exact: true }).fill("Make a surprising gardening short");
     await page.locator(".advanced-limit summary").click();
-    await page.getByLabel("Generation limit").fill("12");
+    await page.getByLabel("Generation limit").fill("14");
     await page.getByRole("button", { name: "Use brief", exact: true }).click();
     await page.locator("#pendingDecision").getByText("Confirm brief", { exact: true }).waitFor();
     assert.equal(
@@ -131,10 +152,11 @@ const { chromium } = require("playwright-core");
     await page.getByRole("button", { name: "Investigate writer · Writer", exact: true }).click();
     await page.waitForFunction(
       () =>
-        document.querySelectorAll("article[data-task] .turn-state").length === 3 &&
-        [...document.querySelectorAll("article[data-task] .turn-state")].every(
-          (node) => node.textContent === "Saved",
-        ),
+        document.querySelectorAll("article[data-task]:not(.workspace-status) .turn-state")
+          .length === 3 &&
+        [
+          ...document.querySelectorAll("article[data-task]:not(.workspace-status) .turn-state"),
+        ].every((node) => node.textContent === "Saved"),
     );
     assert.equal(calls.length, 3);
     assert.match(calls[2], /Verify the gardening claim/);
@@ -180,10 +202,11 @@ const { chromium } = require("playwright-core");
     await page.getByRole("button", { name: "Invite contribution", exact: true }).click();
     await page.waitForFunction(
       () =>
-        document.querySelectorAll("article[data-task] .turn-state").length === 4 &&
-        [...document.querySelectorAll("article[data-task] .turn-state")].every(
-          (node) => node.textContent === "Saved",
-        ),
+        document.querySelectorAll("article[data-task]:not(.workspace-status) .turn-state")
+          .length === 4 &&
+        [
+          ...document.querySelectorAll("article[data-task]:not(.workspace-status) .turn-state"),
+        ].every((node) => node.textContent === "Saved"),
     );
     assert.match(calls[3], /Writer · writer/);
     await page
@@ -196,7 +219,16 @@ const { chromium } = require("playwright-core");
       .waitFor();
     await page.getByRole("button", { name: "Accept", exact: true }).click();
     await page.locator("#pendingDecision").getByText("Approve decision", { exact: true }).waitFor();
-    assert.equal(calls.length, 10, "Seven debate stages and three bounded participation tasks");
+    assert.equal(calls.length, 12, "Seven stages, three invitations, and a two-call consultation");
+    const consultation = page
+      .locator("article.studio-message")
+      .filter({ hasText: "Writer → Editor" });
+    assert.match(
+      await consultation.innerText(),
+      /Consultation requested · Does the opening deliver the promise\?/,
+    );
+    const response = page.locator("article.studio-message").filter({ hasText: "Editor → Writer" });
+    assert.match(await response.innerText(), /Consultation reply delivered/);
     await page.getByRole("button", { name: "Preview", exact: true }).click();
     assert.match(await page.locator("#decisionPreview").innerText(), /Creative proposal/);
     await page.getByRole("button", { name: "Accept", exact: true }).click();
@@ -218,7 +250,7 @@ const { chromium } = require("playwright-core");
       await page.getByLabel("Intent", { exact: true }).inputValue(),
       "Create an engaging original short",
     );
-    assert.match(await page.locator("#directionStatus").innerText(), /10\/12 generations/);
+    assert.match(await page.locator("#directionStatus").innerText(), /12\/14 generations/);
     await page.getByRole("button", { name: "Reject", exact: true }).click();
     await page.waitForFunction(() =>
       document.querySelector("#directionStatus").textContent.startsWith("Rejected"),

@@ -48,6 +48,8 @@ const mentions = agentMentions(view.input, { replyTo: () => chat.fields().replyT
 const navigation = workspaceControls(
   () => mentions.reset(),
   () => chat.carryToShared(),
+  chat.replyRole,
+  chat.recipient,
 );
 const transfers = bindTransfers(json);
 const syncModels = bindModels(json, () => {
@@ -73,7 +75,7 @@ const memory = memoryControls(element("memory"), (action) => submit({ op: "memor
 const script = scriptControls(
   element("script"),
   (action) => submit({ op: "script", action }),
-  (text, replyTo) => submit({ op: "send", recipients: ["Editor"], text, replyTo }),
+  (text, replyTo) => submit({ op: "send", text, replyTo }),
   async (revision) => {
     if (!scope || !connected || saving || pending) return;
     try {
@@ -152,6 +154,8 @@ const editor = messageEditor((data) => {
 });
 let pendingView = "";
 type Turn = {
+  lastBatch?: string;
+  handoffBrief?: string;
   row: HTMLElement;
   text: HTMLElement;
   state: HTMLElement;
@@ -194,7 +198,7 @@ const phases: Record<string, string> = {
   completed: "Saved",
   stopping: "Stopping · awaiting provider termination",
   interrupted: "Interrupted",
-  uncertain: "Uncertain · provider termination unconfirmed",
+  uncertain: "Reply incomplete · provider stop unconfirmed",
   held: "On hold · choose Resume to continue",
   cancelled: "Cancelled",
   stale: "Outdated · direction changed",
@@ -235,7 +239,8 @@ function controls() {
       tasks.find(([, task]) => ["queued", "resumed"].includes(task.phase)))?.[0] ?? "";
   navigation.recipient();
   const speaking = turns.get(activeTask)?.row.dataset.roles;
-  if (speaking) element("recipientLabel").textContent = speaking + " is writing…";
+  if (speaking && !chat.replyRole())
+    element("recipientLabel").textContent = speaking + " is writing…";
   updateSendAction();
   navigation.enableNavigation();
   view.composer.hidden = readOnly;
@@ -381,6 +386,9 @@ function taskControls(task: string, item: Turn) {
     add("Cancel", "cancel");
   }
   if (item.phase === "uncertain") {
+    const note = document.createElement("small");
+    note.textContent = "Check that the previous request stopped before continuing.";
+    item.controls.append(note);
     add("Resolve uncertainty…", "confirm");
   }
 }
@@ -409,6 +417,7 @@ function apply(event: FeedEvent) {
       item.row.remove();
     }
     turns.clear();
+    chat.remember();
     documents.reset();
     evidence.reset();
     latestTask = "";
@@ -439,7 +448,7 @@ function apply(event: FeedEvent) {
         const item = row(
           studio
             ? event.recipients
-              ? `Studio → ${event.recipients.join(", ")}`
+              ? `${event.peerFrom ?? "Studio"} → ${event.recipients.join(", ")}`
               : "Studio"
             : event.recipients
               ? `You → ${event.recipients.join(", ")}`
@@ -447,11 +456,18 @@ function apply(event: FeedEvent) {
           event.type === "similarity"
             ? "Similar wording · review this contribution. Work continues within the existing limits."
             : studio && event.type === "queued"
-              ? `Scheduled · ${event.trigger ?? "contribution"}`
+              ? event.trigger === "peer consultation"
+                ? `Consultation requested · ${event.text?.match(/^Question from [^:\n]+: (.+)$/m)?.[1] ?? "Scheduled"}`
+                : event.trigger === "peer reply"
+                  ? "Consultation reply delivered · shared with later stages that depend on this work"
+                  : `Scheduled · ${event.trigger ?? "contribution"}`
               : (event.text ?? ""),
           event.event,
         );
-        item.article.dataset.roles = event.recipients?.join(",") ?? event.role ?? "";
+        item.article.dataset.roles =
+          [...(event.recipients ?? []), ...(event.peerFrom ? [event.peerFrom] : [])].join(",") ||
+          event.role ||
+          "";
         if (event.revisionOf) {
           item.article.dataset.revisionOf = event.revisionOf;
           const original = messages.get(event.revisionOf);
@@ -487,6 +503,7 @@ function apply(event: FeedEvent) {
       }
     } else if (event.task && event.type !== "message") {
       const item = turn(event.task, event.role);
+      if (event.trigger === "workspace status") item.row.classList.add("workspace-status");
       if (event.type === "running" && event.attempt) {
         if (item.attempt && item.attempt !== event.attempt && item.value) {
           item.stream?.flush();
@@ -503,9 +520,11 @@ function apply(event: FeedEvent) {
           item.value = "";
         }
         if (event.generation) item.independent = event.generation.independent ?? false;
+        if (event.generation?.handoffBrief) item.handoffBrief = event.generation.handoffBrief;
         item.attempt = event.attempt;
       }
       if (event.type === "batch") {
+        item.lastBatch = event.event;
         const previous = item.value;
         if (!previous && event.text) {
           const line = item.text;
@@ -513,7 +532,7 @@ function apply(event: FeedEvent) {
         }
         item.value += event.text ?? "";
         rawReplies.set(item.text, item.value);
-        if (!previous) {
+        if (!previous && event.trigger !== "workspace status") {
           const line = item.text;
           documents.show(
             line,
@@ -531,14 +550,16 @@ function apply(event: FeedEvent) {
             (text) =>
               update(() => {
                 formatReply(item.text, text);
-                documents.show(
-                  item.text,
-                  item.row.dataset.roles ?? "agent",
-                  () => rawReplies.get(item.text) ?? "",
-                  text !== item.value || item.phase === "running",
-                );
+                if (event.trigger !== "workspace status")
+                  documents.show(
+                    item.text,
+                    item.row.dataset.roles ?? "agent",
+                    () => rawReplies.get(item.text) ?? "",
+                    text !== item.value || item.phase === "running",
+                  );
                 if (item.phase === "completed" && text === item.value)
-                  item.state.textContent = "Saved";
+                  item.state.textContent =
+                    event.trigger === "workspace status" ? "Workspace status" : "Saved";
                 if (latestTask === event.task) {
                   mirrorReply(item);
                   view.outputState.textContent = item.state.textContent;
@@ -553,7 +574,7 @@ function apply(event: FeedEvent) {
         if (event.type === "completed") item.stream?.finish();
         else item.stream?.flush();
         item.phase = event.type;
-        if (item.value) {
+        if (item.value && event.trigger !== "workspace status") {
           const line = item.text;
           documents.show(
             line,
@@ -562,14 +583,39 @@ function apply(event: FeedEvent) {
             !!item.stream?.pending,
           );
         }
-        const retained = item.value && ["interrupted", "cancelled"].includes(event.type);
+        const retained =
+          item.value && ["interrupted", "cancelled", "uncertain"].includes(event.type);
         item.state.textContent =
-          (event.type === "blocked" && event.trigger
-            ? `Blocked · ${event.trigger}`
-            : (phases[event.type] ?? event.type)) + (retained ? " · partial text retained" : "");
-        if (event.type === "completed" && item.stream?.pending)
+          event.trigger === "workspace status"
+            ? "Workspace status"
+            : (event.type === "blocked" && event.trigger
+                ? `Blocked · ${event.trigger}`
+                : (phases[event.type] ?? event.type)) +
+              (retained ? " · partial text retained" : "");
+        if (
+          event.type === "completed" &&
+          event.trigger !== "workspace status" &&
+          item.stream?.pending
+        )
           item.state.textContent = "Saved · displaying reply";
         taskControls(event.task, item);
+        if (event.trigger === "output limit") {
+          item.state.textContent = "Output limit reached · partial reply saved";
+          if (item.lastBatch && event.role && !event.task.startsWith("studio-") && !readOnly) {
+            const batch = item.lastBatch;
+            const role = event.role;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = "Continue reply";
+            button.onclick = () => {
+              view.mode.value = "send";
+              chat.reply(batch, role);
+              if (!view.input.value.trim()) view.input.value = "Continue";
+              view.input.dispatchEvent(new Event("input", { bubbles: true }));
+            };
+            item.controls.prepend(button);
+          }
+        }
         if (["queued", "running", "stopping", "resumed"].includes(event.type))
           activeTask = event.task;
         else if (activeTask === event.task) activeTask = "";
@@ -597,19 +643,61 @@ function apply(event: FeedEvent) {
   const article = event.task ? turns.get(event.task)?.row : undefined;
   evidence.observe(event, article);
   if (article) {
-    if (event.type === "completed" && writerAvailable) {
+    if (event.task && !event.task.startsWith("studio-") && event.role) {
+      if (event.type === "queued") chat.remember();
+      const target =
+        event.type === "completed"
+          ? event.event
+          : event.trigger === "output limit"
+            ? turns.get(event.task)?.lastBatch
+            : undefined;
+      if (target)
+        chat.remember(
+          event.trigger === "workspace status"
+            ? { role: event.role }
+            : { id: target, role: event.role },
+        );
+    }
+    if (event.type === "completed" && writerAvailable && event.role) {
+      const author = event.role;
       const reply = document.createElement("button");
       reply.type = "button";
       reply.textContent = "Reply";
       reply.onclick = () => {
         view.mode.value = "send";
-        chat.reply(event.event);
+        chat.reply(event.event, author);
+        updateSendAction();
       };
       const line = turns.get(event.task ?? "")?.text;
       (line?.nextElementSibling?.matches(".message-action")
         ? line.nextElementSibling
         : line
       )?.after(reply);
+      if (
+        author === "Interviewer" ||
+        author === "Director" ||
+        event.trigger === "workspace status"
+      ) {
+        const plan = document.createElement("button");
+        plan.type = "button";
+        plan.textContent = author === "Interviewer" ? "Plan team discussion" : "Open team plan";
+        plan.title = "Open Brief & plan to review or start team work";
+        plan.onclick = (click) => {
+          navigation.openBrief(click);
+          const id = event.task ? turns.get(event.task)?.handoffBrief : undefined;
+          const previous = id ? messages.get(id)?.querySelector(".speech")?.textContent : null;
+          const intent = element<HTMLInputElement>("briefIntent");
+          if (
+            previous &&
+            !intent.value.trim() &&
+            new TextEncoder().encode(previous).length <= 1024
+          ) {
+            intent.value = previous.replace(/^@Interviewer\s*/i, "");
+            intent.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        };
+        reply.after(plan);
+      }
     }
     chat.filter(article);
   }
@@ -736,6 +824,7 @@ function resetProjection() {
   for (const item of turns.values()) item.stream?.cancel();
   documents.reset();
   turns.clear();
+  chat.remember();
   messages.clear();
   activeTask = "";
   latestTask = "";

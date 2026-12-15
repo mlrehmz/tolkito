@@ -284,7 +284,9 @@ export function scriptControls(
           button.textContent =
             action === "refresh"
               ? "Offer against current revision"
-              : action.charAt(0).toUpperCase() + action.slice(1);
+              : action === "discuss"
+                ? `Discuss with ${proposal.author}`
+                : action.charAt(0).toUpperCase() + action.slice(1);
           button.dataset.scriptAction = action;
           button.dataset.proposal = proposal.id;
           button.onclick = () => {

@@ -85,6 +85,8 @@ export type Studio = {
   failures: number;
   done: Record<string, string>;
   approved?: string;
+  peerUsed?: boolean;
+  peerEvidence?: { stage: string; response: string; question: string };
 
   issue?: string;
   repair?: string;

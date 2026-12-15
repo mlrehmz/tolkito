@@ -178,6 +178,20 @@ test("11.5 parent revokes source and descendants across restart", async (t) => {
     kind: "error",
     code: "denied",
   });
+  for (const name of ["B", "guess"]) {
+    assert.deepEqual(
+      await app.execute({
+        op: "fork",
+        scope: root.scope,
+        id: "fork",
+        expected: 0,
+        cutoff: 0,
+        name,
+      }),
+      { kind: "error", code: "denied" },
+      "replaying a withdrawn fork must not confirm a name or return its timeline ID",
+    );
+  }
   assert.deepEqual(await app.execute({ op: "open", timeline: nested.event }), {
     kind: "error",
     code: "denied",
@@ -595,4 +609,123 @@ test("11.2 global quarantine fences an inherited branch behavior", async (t) => 
   const feed = await store.execute({ op: "feed", scope: child.scope, after: 0 });
   assert.equal(feed.kind, "feed");
   assert.ok(feed.events.some((e) => e.type === "stale" && e.trigger === "Behavior unavailable"));
+});
+
+test("11.2 exhausted shared allowance settles queued sibling turns and rejects new work", async (t) => {
+  const { openStore } = await import("../../src/store/index.ts");
+  const dir = await mkdtemp(join(tmpdir(), "shared-limit-"));
+  const store = await openStore(dir);
+  t.after(async () => {
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const root = await store.execute({ op: "open" });
+  assert.equal(root.kind, "room");
+  const scope = root.scope;
+  const fork = await store.execute({
+    op: "fork",
+    scope,
+    id: "fork",
+    expected: 0,
+    cutoff: 0,
+    name: "B",
+  });
+  assert.equal(fork.kind, "receipt");
+  const child = await store.execute({ op: "open", timeline: fork.event });
+  assert.equal(child.kind, "room");
+  const brief = {
+    intent: "A walk",
+    format: "Short",
+    audience: "Runners",
+    constraints: "10 seconds",
+  };
+  const plan = await store.execute({
+    op: "direct",
+    scope,
+    id: "brief",
+    expected: 0,
+    action: { kind: "brief", brief, limit: 1 },
+  });
+  assert.equal(plan.kind, "receipt");
+  const main = await store.execute({ op: "open" });
+  assert.equal(main.kind, "room");
+  for (const room of [main, child])
+    assert.equal(
+      (
+        await store.execute({
+          op: "send",
+          scope: room.scope,
+          expected: room.cursor,
+          id: room.scope.timeline,
+          text: "Draft",
+        })
+      ).kind,
+      "receipt",
+    );
+  const claim = await store.internal({ op: "claim", local: true, model: "fixture" });
+  assert.equal(claim.kind, "claim");
+  await store.internal({ op: "finish", attempt: claim.attempt, tokens: 1 });
+  assert.equal((await store.internal({ op: "claim", local: true, model: "fixture" })).kind, "idle");
+  const history = await store.execute({ op: "feed", scope: child.scope, after: 0 });
+  assert.equal(history.kind, "feed");
+  assert.ok(history.events.some((e) => e.type === "stale" && e.trigger === "budget"));
+  assert.deepEqual(
+    await store.execute({
+      op: "send",
+      scope: child.scope,
+      expected: history.cursor,
+      id: "extra",
+      text: "More",
+    }),
+    { kind: "error", code: "unavailable" },
+  );
+});
+
+test("11.2 implicit mentions count every recipient against the shared queue limit", async (t) => {
+  const { openStore } = await import("../../src/store/index.ts");
+  const dir = await mkdtemp(join(tmpdir(), "shared-queue-"));
+  const store = await openStore(dir);
+  t.after(async () => {
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const main = await store.execute({ op: "open" });
+  assert.equal(main.kind, "room");
+  const fork = await store.execute({
+    op: "fork",
+    scope: main.scope,
+    id: "fork",
+    expected: 0,
+    cutoff: 0,
+    name: "B",
+  });
+  assert.equal(fork.kind, "receipt");
+  const child = await store.execute({ op: "open", timeline: fork.event });
+  assert.equal(child.kind, "room");
+  let expected = 0;
+  for (let n = 0; n < 25; n++) {
+    const result = await store.execute({
+      op: "send",
+      scope: main.scope,
+      expected,
+      id: `group${n}`,
+      text: "@Writer @Editor @Critic @Director @Interviewer draft",
+    });
+    assert.equal(result.kind, "receipt");
+    expected = result.cursor;
+  }
+  const request = {
+    op: "send" as const,
+    scope: child.scope,
+    expected: child.cursor,
+    id: "group-child",
+  };
+  assert.deepEqual(
+    await store.execute({ ...request, text: "@Writer @Editor @Critic @Director draft" }),
+    { kind: "error", code: "unavailable" },
+  );
+  assert.equal(
+    (await store.execute({ ...request, text: "@Writer @Editor @Critic draft" })).kind,
+    "receipt",
+  );
 });

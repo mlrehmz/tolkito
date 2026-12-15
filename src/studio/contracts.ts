@@ -62,10 +62,13 @@ export type Request =
   | { op: "read"; scope: Scope; before?: number; limit?: number }
   | { op: "backup"; destination: string };
 export type Message = { event: string; cursor: number; sender: string; text: string };
+export type SectionOrigins = Record<Section, { author: string; revision: number }>;
 export type Result =
   | { kind: "timelines"; items: Timeline[] }
   | {
       kind: "comparisonView";
+      sourceOrigins: SectionOrigins;
+      targetOrigins: SectionOrigins;
       source: Revision;
       target: Revision;
       sourceHead: number;
@@ -110,6 +113,7 @@ export type FeedEvent = {
   revisionOf?: string;
   independent?: boolean;
   recipients?: Role[];
+  peerFrom?: Role;
   role?: Role;
   replyTo?: string;
   trigger?: string;
@@ -119,6 +123,7 @@ export type FeedEvent = {
   thread?: string;
 };
 export type Generation = {
+  handoffBrief?: string;
   scriptBase?: number;
   evidence?: Omit<CompiledContext, "text">;
   model: string;

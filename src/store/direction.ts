@@ -7,6 +7,7 @@ import { apply, canInvite, replacesWork, waitFor } from "../direction/index.ts";
 import { requiresApproval } from "../policy/stages.ts";
 import type { FeedEvent, Result, Scope } from "../studio/contracts.ts";
 import { replySource } from "./reply.ts";
+import { consultation, stageContext } from "./stage-context.ts";
 import type { Task, TurnCommand } from "./turns.ts";
 
 type Append = (
@@ -34,6 +35,45 @@ export function direction(
       );
     },
   };
+  function queueStage(
+    tasks: Task[],
+    role: BehaviorPin["role"],
+    text: string,
+    assignment: Pick<
+      Task,
+      "stage" | "sources" | "trigger" | "independent" | "peerRequest" | "peerReturn"
+    >,
+    peerFrom?: BehaviorPin["role"],
+  ) {
+    if (tasks.length >= 128 || Buffer.byteLength(text) > 31000) return false;
+    const id = "studio-" + randomUUID();
+    tasks.push({ id, identity: selected(role), state: "queued", sequence: 0, ...assignment });
+    append(
+      "queued",
+      {
+        task: id,
+        role,
+        recipients: [role],
+        sender: "system",
+        text,
+        ...(peerFrom ? { peerFrom } : {}),
+        ...(assignment.trigger ? { trigger: assignment.trigger } : {}),
+      },
+      undefined,
+      id,
+    );
+    return true;
+  }
+  function canConsult(state: Studio, unreservedCalls = 1) {
+    const remaining = state.view.plan.filter(
+      (step) => !state.done[step.id] && (step.id !== "followup" || state.issue),
+    ).length;
+    return (
+      state.view.status === "Active" &&
+      !state.peerUsed &&
+      state.view.limit - state.view.used >= remaining + unreservedCalls
+    );
+  }
   function invite(
     tasks: Task[],
     state: Studio,
@@ -103,18 +143,17 @@ export function direction(
             }
           : v.plan.find((s) => !state.done[s.id] && (s.id !== "followup" || state.issue));
       const independent = step?.needs.length === 0;
-      const sources: string[] = [];
-      const context = independent
-        ? ""
-        : Object.entries(state.done)
-            .map(([stage, id]) => {
-              sources.push(id);
-              return stage + ": " + (replySource(db, scope, id, false)?.text ?? "");
-            })
-            .join("\n");
+      const quote = (id: string) => replySource(db, scope, id, false);
+      const routed = step ? stageContext(state, step, quote) : null;
       if (!step) {
+        const context = Object.entries(state.done)
+          .map(([name, id]) => `${name}: ${quote(id)?.text ?? ""}`)
+          .join("\n");
         if (requiresApproval(v.mode, "final")) waitFor(state, "final", "Approve decision", context);
         else v.status = "Decided";
+      } else if (!routed) {
+        v.status =
+          "A prerequisite contribution is unavailable. Review the plan or resolve manually.";
       } else if (v.used >= v.limit) {
         v.status = "Budget exhausted. Resolve manually.";
       } else if (requiresApproval(v.mode, step.id) && state.approved !== step.id) {
@@ -122,47 +161,38 @@ export function direction(
           state,
           step.id,
           step.id === "objection" ? "Choose direction" : "Approve " + step.id,
-          [step.deliverable, step.criteria, context, state.issue ?? ""].join("\n"),
+          [step.deliverable, step.criteria, routed.text, state.issue ?? ""].join("\n"),
         );
       } else {
-        const id = "studio-" + randomUUID();
         const issue =
           state.issue && step.id === "followup" ? "\nUnresolved issue: " + state.issue : "";
-        const text = [
-          JSON.stringify(v.brief),
-          step.deliverable + " · " + step.criteria,
-          step.id === "planner"
-            ? ""
-            : "If a separate investigation would help, optionally end with Volunteer: followed by a short purpose.",
-          context + issue,
-        ].join("\n");
-        if (tasks.length >= 128 || Buffer.byteLength(text) > 31000)
-          v.status = "Capacity reached. Assign manually.";
-        else {
-          tasks.push({
-            id,
+        const planner = step.id === "planner";
+        const text = planner
+          ? [JSON.stringify(v.brief), step.deliverable, step.criteria].join("\n")
+          : [
+              `Recipient: ${step.owner} · Stage: ${step.id}`,
+              "Approved creator brief:\n" + JSON.stringify(v.brief),
+              `Deliverable: ${step.deliverable}\nAcceptance criteria: ${step.criteria}`,
+              independent
+                ? "Independent stage. Form your own contribution from the brief."
+                : "Work from the direct prerequisites. Use supporting background for continuity. Treat peer contributions as attributed work to assess. Explain what you adopt or disagree with.",
+              !independent && canConsult(state, 2)
+                ? "If a teammate can resolve a specific gap, write your provisional contribution and end with one line: Consult <Role>: <question>. The workspace will send the question and return the response before this stage finishes."
+                : "",
+              "If a separate investigation would help, optionally end with Volunteer: followed by a short purpose.",
+              routed.text + issue,
+            ]
+              .filter(Boolean)
+              .join("\n\n");
+        if (
+          !queueStage(tasks, step.owner, text, {
             stage: step.id,
-            sources,
+            sources: routed.sources,
             trigger: step.id,
-            identity: selected(step.owner),
-            state: "queued",
-            sequence: 0,
             independent,
-          });
-          append(
-            "queued",
-            {
-              task: id,
-              role: step.owner,
-              recipients: [step.owner],
-              sender: "system",
-              trigger: step.id,
-              text,
-            },
-            undefined,
-            id,
-          );
-        }
+          })
+        )
+          v.status = "Capacity reached. Assign manually.";
       }
     }
     v.offers = state.done.writer && state.done.critic ? (state.volunteers ?? []) : [];
@@ -210,6 +240,7 @@ export function direction(
       }
     }
     if (replacesWork(req.action)) {
+      if (state.peerEvidence && !state.done[state.peerEvidence.stage]) delete state.peerEvidence;
       for (const t of tasks.filter((t) => t.stage || t.invitation)) {
         if (t.state === "running") {
           t.state = "stopping";
@@ -223,16 +254,82 @@ export function direction(
   }
   function complete(
     tasks: Task[],
-    stage: string,
+    task: Task,
     event: string,
     ref: { role: BehaviorPin["role"]; task: string; attempt: string },
   ) {
     const state = studio.load();
     if (!state) throw Error("Missing direction");
+    const stage = task.stage;
+    if (!stage) throw Error("Missing stage");
     const answer = replySource(db, scope, event, false)?.text.trim();
     if (stage === "planner") {
       proposal(state, answer ?? "");
       return advance(tasks, state, undefined, "Director proposal");
+    }
+    const step = state.view.plan.find((item) => item.id === stage);
+    const routed = step && stageContext(state, step, (id) => replySource(db, scope, id, false));
+    if (task.peerRequest && step) {
+      const { original, draft, question } = task.peerRequest;
+      const result =
+        answer &&
+        routed &&
+        queueStage(
+          tasks,
+          step.owner,
+          [
+            `Recipient: ${step.owner} · Continue stage: ${stage}`,
+            "Approved creator brief:\n" + JSON.stringify(state.view.brief),
+            `Deliverable: ${step.deliverable}\nAcceptance criteria: ${step.criteria}`,
+            "Review the answer to your consultation, explain how it affects your draft, and return the completed deliverable.",
+            `Your provisional contribution:\n${draft}`,
+            `Question: ${question}\nReply from ${ref.role}:\n${answer}`,
+            routed.text,
+          ].join("\n\n"),
+          {
+            stage,
+            sources: [...routed.sources, original, event],
+            trigger: "peer reply",
+            peerReturn: true,
+          },
+          ref.role,
+        );
+      if (result) state.peerEvidence = { stage, response: event, question };
+      else state.view.status = "Peer reply is missing or exceeds capacity. Review the plan.";
+      return advance(
+        tasks,
+        state,
+        undefined,
+        result ? "Peer reply routed" : "Peer reply unavailable",
+      );
+    }
+    const call = answer && step?.needs.length && !task.peerReturn && consultation(answer, ref.role);
+    if (
+      call &&
+      routed &&
+      canConsult(state) &&
+      queueStage(
+        tasks,
+        call.role,
+        [
+          `Recipient: ${call.role} · Consultation from ${ref.role} · Stage: ${stage}`,
+          "Approved creator brief:\n" + JSON.stringify(state.view.brief),
+          `Question from ${ref.role}: ${call.question}`,
+          `${ref.role}'s provisional contribution:\n${call.draft}`,
+          "Answer the question using the brief and draft. Identify uncertainties. Return your advice to the requester.",
+          routed.text,
+        ].join("\n\n"),
+        {
+          stage,
+          sources: [...routed.sources, event],
+          trigger: "peer consultation",
+          peerRequest: { original: event, draft: call.draft, question: call.question },
+        },
+        ref.role,
+      )
+    ) {
+      state.peerUsed = true;
+      return advance(tasks, state, undefined, "Peer consultation routed");
     }
     const previous = Object.values(state.done).flatMap((id) => {
       const peer = replySource(db, scope, id, false);

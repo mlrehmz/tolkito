@@ -1,5 +1,5 @@
-import type { Revision, Section } from "../scripts/types.js";
-import type { Scope } from "../studio/contracts.js";
+import type { Section } from "../scripts/types.js";
+import type { Result, Scope } from "../studio/contracts.js";
 
 type Entry = {
   name: string;
@@ -9,14 +9,7 @@ type Entry = {
   cutoff?: number;
   born?: number;
 };
-type Comparison = {
-  kind: "comparisonView";
-  source: Revision;
-  target: Revision;
-  sourceHead: number;
-  targetHead: number;
-  review: string;
-};
+type Comparison = Extract<Result, { kind: "comparisonView" }>;
 type Query = { op: "timelines" } | { op: "compare"; source: string };
 type Action =
   | { op: "fork"; name: string; cutoff: number }
@@ -90,7 +83,7 @@ export function timelineControls({ find, read, send, switchTo }: Bindings) {
       const legend = document.createElement("legend");
       legend.textContent = section.charAt(0).toUpperCase() + section.slice(1);
       const current = document.createElement("p");
-      current.textContent = `Current · ${result.target.author} · revision ${result.target.id}: ${result.target.lines[section]}`;
+      current.textContent = `Current · ${result.targetOrigins[section].author} · revision ${result.targetOrigins[section].revision}: ${result.target.lines[section]}`;
       const label = document.createElement("label");
       const check = document.createElement("input");
       check.type = "checkbox";
@@ -98,7 +91,7 @@ export function timelineControls({ find, read, send, switchTo }: Bindings) {
       label.append(
         check,
         document.createTextNode(
-          ` Take from ${item.name} · ${result.source.author} · revision ${result.source.id}: ${result.source.lines[section]}`,
+          ` Take from ${item.name} · ${result.sourceOrigins[section].author} · revision ${result.sourceOrigins[section].revision}: ${result.source.lines[section]}`,
         ),
       );
       field.append(legend, current, label);

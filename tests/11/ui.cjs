@@ -163,6 +163,11 @@ const { chromium } = require("playwright-core");
     await menu.getByRole("button", { name: "Compare Merge source" }).click();
     const review = menu.locator(".timeline-review");
     await review.getByText(/The light follows them/).waitFor();
+    assert.match(await review.innerText(), /Current · creator · revision 1: The door closes/);
+    assert.match(
+      await review.innerText(),
+      /Take from Merge source · creator · revision 1: A visitor arrives/,
+    );
     await review.getByLabel(/Take from Merge source.*The light follows them/).check();
     await review.getByLabel("Reason for merge").fill("Keep the new ending");
     await issue(fork.event, {

@@ -317,7 +317,20 @@ function withdraw(request: Extract<Request, { op: "revokeTimeline" }>): Result {
     else
       db.prepare("UPDATE main.metadata SET value=? WHERE key='script'").run(JSON.stringify(saved));
   }
-  const removed = before.filter((b) => !lookup(db, b.id));
+  const removed = before.map((b) => {
+    const remaining: { id: string; afterStop?: string }[] = JSON.parse(
+      state(db, b.id, "tasks") ?? "[]",
+    );
+    const lab = JSON.parse(state(db, b.id, "experiments") ?? '{"studies":[]}');
+    return {
+      tasks: b.tasks.filter(
+        (task) => !remaining.some((item) => item.id === task.id && item.afterStop !== "stale"),
+      ),
+      studies: b.studies.filter(
+        (study) => !lab.studies.some((item: { id: string }) => item.id === study.id),
+      ),
+    };
+  });
   return {
     kind: "receipt",
     event,
@@ -352,7 +365,7 @@ function command(
     if (
       !db
         .prepare(
-          "SELECT 1 FROM main.events WHERE id=? AND (timeline=? OR (type='fork' AND timeline IN (SELECT id FROM branches WHERE parent=?)))",
+          "SELECT 1 FROM main.events WHERE id=? AND (timeline=? OR (type='fork' AND timeline IN (SELECT id FROM branches WHERE parent=? AND revoked=0)))",
         )
         .get(String(old.event), scope.timeline, scope.timeline)
     )
@@ -375,14 +388,6 @@ function command(
         scope.thread,
       );
     if (!original) return { kind: "error", code: "denied" };
-  }
-  if (request.op === "send" || request.op === "direct") {
-    const queued = catalog(db).reduce(
-      (n, b) => n + JSON.parse(state(db, b.scope.timeline, "tasks") ?? "[]").length,
-      0,
-    );
-    const extra = request.op === "send" ? (request.recipients?.length ?? 1) : 1;
-    if (queued + extra > 128) return { kind: "error", code: "unavailable" };
   }
   const currentHead = head();
   if (request.expected !== currentHead) {
@@ -420,6 +425,21 @@ function command(
             : request.op === "merge"
               ? acceptMerge(request)
               : turns(db, scope).command(request);
+      // Count actual queued work inside the transaction. Mentions can fan out
+      // without explicit recipients, and a status response takes no queue slot.
+      if (result.kind === "receipt" && (request.op === "send" || request.op === "direct")) {
+        const queued = db
+          .prepare(`
+          SELECT sum(json_array_length(value)) AS count FROM (
+            SELECT value FROM main.metadata WHERE key='tasks'
+            UNION ALL SELECT value FROM branchData WHERE key='tasks'
+          )`)
+          .get();
+        if (Number(queued?.count) > 128) {
+          db.exec("ROLLBACK");
+          return { kind: "error", code: "unavailable" };
+        }
+      }
       if (result.kind === "receipt")
         db.prepare("INSERT INTO receipts VALUES(?,?,?,?)").run(
           request.id,
@@ -523,9 +543,18 @@ async function execute(request: Request | Internal): Promise<Outcome> {
       const sourceDb = new DatabaseSync(join(restoreSource, "room.sqlite"), { readOnly: true });
       try {
         const revoked = sourceDb.prepare("SELECT id,parent FROM branches WHERE revoked=1").all();
-        for (const row of revoked) {
-          const parent = lookup(db, String(row.parent));
-          if (parent) revoke(db, parent.scope, String(row.id));
+        if (revoked.some((row) => lookup(db, String(row.id)))) {
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            for (const row of revoked) {
+              const parent = lookup(db, String(row.parent));
+              if (parent) revoke(db, parent.scope, String(row.id));
+            }
+            db.exec("COMMIT");
+          } catch (error) {
+            db.exec("ROLLBACK");
+            throw error;
+          }
         }
       } finally {
         sourceDb.close();
@@ -598,8 +627,7 @@ async function execute(request: Request | Internal): Promise<Outcome> {
                 (s: { claimed?: boolean; status?: string }) => s.claimed && s.status === "running",
               ),
           );
-          const allowance = db.prepare("SELECT cap,used FROM projectAllowance WHERE id=1").get();
-          if (!occupied && (!allowance || Number(allowance.used) < Number(allowance.cap))) {
+          if (!occupied) {
             const start =
               (branches.findIndex((b) => b.scope.timeline === lastClaim) + 1) % branches.length;
             for (let n = 0; n < branches.length; n++) {

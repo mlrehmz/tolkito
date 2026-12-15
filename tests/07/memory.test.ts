@@ -367,3 +367,64 @@ test("07.4 changed file during generation suppresses publication", async (t) => 
   assert.ok(events.some((e) => e.type === "stale"));
   assert.doesNotMatch(JSON.stringify(events), /obsolete/);
 });
+
+test("a team handoff keeps the immediately preceding creator brief with follow-up memory off", async (t) => {
+  const inputs: string[] = [];
+  const r = await room(t, scripted(inputs));
+  const brief = await r.issue({
+    op: "send",
+    text: "@Interviewer I want a social media ad for SeedShelf, a seed exchange.",
+  });
+  await r.until("completed");
+  await r.issue({
+    op: "send",
+    text: "Please @Interviewer start working on that with your team members",
+  });
+  const events = await r.until("completed", 2);
+  assert.match(inputs[0] ?? "", /deliver only the script/i);
+  assert.match(inputs[1] ?? "", /social media ad for SeedShelf/);
+  assert.match(inputs[1] ?? "", /start working on that with your team members/);
+  assert.match(inputs[1] ?? "", /propose.*handoff/i);
+  assert.equal(inputs.length, 2);
+  assert.ok(
+    events
+      .findLast((event) => event.type === "running")
+      ?.generation?.sources?.includes(brief.event),
+  );
+});
+
+test("a handoff asks for clarification after the creator switches to another role", async (t) => {
+  const inputs: string[] = [];
+  const r = await room(t, scripted(inputs));
+  await r.issue({ op: "send", text: "@Interviewer Let's write an ad for SeedShelf." });
+  const original = (await r.until("completed")).findLast((event) => event.type === "completed");
+  assert.ok(original);
+  await r.issue({ op: "send", text: "@Writer Write a mystery short story." });
+  await r.until("completed", 2);
+  await r.issue({ op: "send", text: "@Interviewer Work on that with the team." });
+  await r.until("completed", 3);
+  assert.match(inputs[2] ?? "", /ask which brief/i);
+  assert.doesNotMatch(inputs[2] ?? "", /SeedShelf|mystery short story/);
+  await r.issue({ op: "send", text: "Work on that with the team.", replyTo: original.event });
+  await r.until("completed", 4);
+  assert.match(inputs[3] ?? "", /ad for SeedShelf/);
+  assert.match(inputs[3] ?? "", /Quoted output from Interviewer/);
+  assert.doesNotMatch(inputs[3] ?? "", /mystery short story/);
+});
+
+test("07.2 a status check cannot replace the draft in follow-up context", async (t) => {
+  const inputs: string[] = [];
+  const r = await room(t, scripted(inputs));
+  await r.issue({
+    op: "memory",
+    action: { kind: "settings", explore: false, optOut: false, followUp: true },
+  });
+  await r.issue({ op: "send", text: "Draft a quiet opening" });
+  await r.until("completed");
+  await r.issue({ op: "send", text: "Any progress?" });
+  await r.until("completed", 2);
+  await r.issue({ op: "send", text: "Make it shorter" });
+  await r.until("completed", 3);
+  assert.match(inputs[1] ?? "", /derived response/);
+  assert.doesNotMatch(inputs[1] ?? "", /No team plan/);
+});

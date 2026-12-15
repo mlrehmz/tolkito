@@ -114,11 +114,21 @@ export function compare(db: DatabaseSync, scope: Scope, source: string): Result 
 
   return {
     kind: "comparisonView",
+    sourceOrigins: sectionOrigins(sourceState.saved.view, sourceState.head),
+    targetOrigins: sectionOrigins(targetState.saved.view, targetState.head),
     source: sourceState.head,
     target: targetState.head,
     sourceHead: branches.sourceBranch.cursor,
     targetHead: branches.targetBranch.cursor,
     review,
+  };
+}
+
+function sectionOrigins(view: ScriptView, head: Revision) {
+  return {
+    hook: sectionOrigin(view, head, "hook"),
+    body: sectionOrigin(view, head, "body"),
+    ending: sectionOrigin(view, head, "ending"),
   };
 }
 

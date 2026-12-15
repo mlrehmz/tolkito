@@ -112,7 +112,11 @@ export function cloudTransport(
                 if (tokens === undefined || !finished) throw new Error("Provider outcome unknown");
                 const suffix = visible.finish();
                 if (suffix) yield { type: "delta", text: suffix, sequence: ++sequence };
-                yield { type: "done", tokens };
+                yield {
+                  type: "done",
+                  tokens,
+                  ...(finished === "length" ? { truncated: true } : {}),
+                };
                 return;
               }
               const value: unknown = JSON.parse(data);
