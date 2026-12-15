@@ -44,9 +44,16 @@ export function initializeTimelines(db: DatabaseSync, root: Scope) {
  CREATE TABLE IF NOT EXISTS projectAllowance(id INTEGER PRIMARY KEY CHECK(id=1),cap INTEGER,used INTEGER);
  CREATE TABLE IF NOT EXISTS forkState(branch TEXT,cursor INTEGER,key TEXT,value TEXT,PRIMARY KEY(branch,cursor,key));
  CREATE TABLE IF NOT EXISTS branchData(branch TEXT,key TEXT,value TEXT,PRIMARY KEY(branch,key));
+ CREATE TABLE IF NOT EXISTS branchRedactions(cursor INTEGER,branch TEXT,PRIMARY KEY(cursor,branch));
  CREATE TEMP TABLE visible(id TEXT PRIMARY KEY,stop INTEGER);
  CREATE TEMP TABLE active(id TEXT,room TEXT,thread TEXT);
- CREATE TEMP VIEW events AS SELECT e.cursor,e.id,e.project,a.id AS timeline,a.room,a.thread,e.actor,e.recipients,e.type,e.payload,e.command,e.links
+ CREATE TEMP VIEW events AS SELECT e.cursor,e.id,e.project,a.id AS timeline,a.room,a.thread,e.actor,e.recipients,e.type,
+ CASE WHEN e.timeline<>a.id AND EXISTS (
+   SELECT 1 FROM branchRedactions r JOIN visible owner ON owner.id=r.branch WHERE r.cursor=e.cursor
+ ) THEN NULL ELSE e.payload END AS payload,e.command,
+ CASE WHEN e.timeline<>a.id AND EXISTS (
+   SELECT 1 FROM branchRedactions r JOIN visible owner ON owner.id=r.branch WHERE r.cursor=e.cursor
+ ) THEN json_remove(e.links,'$.generation','$.direction') ELSE e.links END AS links
  FROM main.events e JOIN visible v ON v.id=e.timeline AND e.cursor<=v.stop CROSS JOIN active a;`);
   db.prepare(
     "INSERT OR IGNORE INTO branches(id,scope,name,born) VALUES(?,?,'Main',(SELECT coalesce(max(cursor),0) FROM main.events))",
@@ -116,7 +123,8 @@ import { pin, roles } from "../agents/index.ts";
 import { apply } from "../direction/index.ts";
 import type { ScriptView } from "../scripts/types.ts";
 import { selection } from "../store/evaluation.ts";
-import { memoryView } from "../store/memory.ts";
+import { clearDerived, memoryView } from "../store/memory.ts";
+import type { Task } from "../store/turns.ts";
 
 export function checkpoint(db: DatabaseSync, scope: Scope, cursor: number) {
   const statement = db.prepare("INSERT OR REPLACE INTO forkState VALUES(?,?,?,?)");
@@ -217,6 +225,7 @@ export function revoke(db: DatabaseSync, scope: Scope, source: string) {
     db.prepare("UPDATE branches SET revoked=1 WHERE id=?").run(id);
     db.prepare("UPDATE main.events SET payload=NULL,links='{}' WHERE timeline=?").run(id);
     db.prepare("DELETE FROM branchData WHERE branch=?").run(id);
+    db.prepare("DELETE FROM branchRedactions WHERE branch=?").run(id);
     db.prepare("DELETE FROM forkState WHERE branch=?").run(id);
   }
   // A revision can be merged again into an unrelated branch. Follow both parents
@@ -291,7 +300,7 @@ export function restrictInherited(db: DatabaseSync, b: Branch) {
       if (source.links.some((id: string) => invalid.has(id))) invalid.add(source.id);
   }
   if (!invalid.size) return;
-  db.exec("BEGIN IMMEDIATE");
+  db.exec("SAVEPOINT inherited_access");
   try {
     const event = randomUUID();
     const cursor = Number(
@@ -317,6 +326,8 @@ export function restrictInherited(db: DatabaseSync, b: Branch) {
       JSON.stringify(inherited),
       b.scope.timeline,
     );
+    // Staged inputs may already embed an earlier answer in the queue.
+    const cleared = clearDerived(db, [...invalid]);
     // Context derivatives on this branch lose authority immediately.
     db.prepare(
       "UPDATE main.events SET payload=NULL,links=json_remove(links,'$.generation') WHERE timeline=? AND type IN ('batch','running')",
@@ -343,19 +354,32 @@ export function restrictInherited(db: DatabaseSync, b: Branch) {
       b.scope.timeline,
       JSON.stringify({ event: scriptEvent, view: { history: [], proposals: [], approved: [] } }),
     );
-    const tasks = JSON.parse(state(db, b.scope.timeline, "tasks") ?? "[]");
-    for (const task of tasks)
+    const pending: Task[] = JSON.parse(state(db, b.scope.timeline, "tasks") ?? "[]");
+    const stale = new Set<string>();
+    const tasks = pending.filter((task) => {
       if (["running", "stopping", "uncertain"].includes(task.state)) {
-        task.state = "stopping";
+        if (task.state !== "uncertain") task.state = "stopping";
         task.afterStop = "stale";
+        stale.add(task.id);
+        return true;
       }
+      if (
+        (cleared && (task.stage || task.invitation)) ||
+        task.replyTo ||
+        (task.dependency && stale.has(task.dependency))
+      ) {
+        stale.add(task.id);
+        return false;
+      }
+      return true;
+    });
     db.prepare("UPDATE branchData SET value=? WHERE branch=? AND key='tasks'").run(
       JSON.stringify(tasks),
       b.scope.timeline,
     );
-    db.exec("COMMIT");
+    db.exec("RELEASE inherited_access");
   } catch (error) {
-    db.exec("ROLLBACK");
+    db.exec("ROLLBACK TO inherited_access; RELEASE inherited_access");
     throw error;
   }
 }

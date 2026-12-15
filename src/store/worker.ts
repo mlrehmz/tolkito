@@ -635,6 +635,7 @@ async function execute(request: Request | Internal): Promise<Outcome> {
               if (!b) continue;
               scope = b.scope;
               selectBranch(db, b);
+              restrictInherited(db, b);
               result = turns(db, scope).internal(request);
               if (result.kind !== "idle") {
                 if (result.kind === "claim")
