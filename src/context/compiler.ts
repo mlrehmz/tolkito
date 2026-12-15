@@ -6,6 +6,8 @@ export interface CompileInput {
   scope: string;
   cutoff: number;
   query: string;
+  /** Exact, already-visible source IDs from the caller’s causal history. */
+  anchors?: readonly string[];
   mandatory: string;
   budget: number;
   hosted: boolean;
@@ -35,10 +37,7 @@ export function compileContext(input: CompileInput): CompiledContext {
   const omitted: CompiledContext["omitted"] = [];
   const current = new Map<string, Evidence>();
   for (const source of input.sources) {
-    if (source.scope !== input.scope || source.cursor > input.cutoff) {
-      omitted.push({ id: source.id, reason: "scope or timeline cutoff" });
-      continue;
-    }
+    if (source.scope !== input.scope || source.cursor > input.cutoff) continue;
     const previous = current.get(source.id);
     if (!previous || source.revision > previous.revision) current.set(source.id, source);
   }
@@ -106,15 +105,16 @@ export function compileContext(input: CompileInput): CompiledContext {
       throw new Error("clarification: correction scope is ambiguous or conflicting");
     sections.set(source.section, source.text);
   }
-  const mandatoryIds = new Set(used.map((source) => source.id));
+  const requiredIds = new Set(used.map((source) => source.id));
+  const included = new Set(requiredIds);
   for (let index = 0; index < used.length; index++) {
     const source = used[index];
     if (!source) break;
     for (const id of Object.keys(source.dependencies)) {
       const dependency = current.get(id);
       if (!dependency) throw new Error("narrow: missing mandatory dependency");
-      if (!mandatoryIds.has(id)) {
-        mandatoryIds.add(id);
+      if (!included.has(id)) {
+        included.add(id);
         used.push(dependency);
       }
     }
@@ -129,56 +129,95 @@ export function compileContext(input: CompileInput): CompiledContext {
   const reasons: Record<string, string> = Object.fromEntries(
     used.map((source) => [
       source.id,
-      mandatoryIds.has(source.id)
-        ? "mandatory instruction, preference or dependency"
-        : "mandatory dependency",
+      requiredIds.has(source.id) ? "mandatory instruction or preference" : "mandatory dependency",
     ]),
   );
-  const selected = new Set(used.map((source) => source.id));
+  const considered = new Set(included);
   const queued = new Set<string>();
   const queue: { source: Evidence; depth: number }[] = [];
+  const candidates: Evidence[] = [];
+  let next = 0;
   const enqueue = (source: Evidence, depth: number, reason: string) => {
     if (queued.has(source.id) || queued.size >= 128) return;
     queued.add(source.id);
     queue.push({ source, depth });
-    if (!selected.has(source.id)) reasons[source.id] = reason;
+    if (!considered.has(source.id)) reasons[source.id] = reason;
   };
-  for (const source of used) enqueue(source, 0, "mandatory");
-  for (const source of ranked) enqueue(source, 0, "scoped lexical or requested source");
-  const candidates: Evidence[] = [];
-  for (let index = 0; index < queue.length; index++) {
-    const item = queue[index];
-    if (!item) break;
-    if (!selected.has(item.source.id)) {
-      selected.add(item.source.id);
-      candidates.push(item.source);
-    }
-    if (item.depth < 8)
-      for (const id of [...item.source.links, ...Object.keys(item.source.dependencies)].slice(
+  function expand() {
+    while (next < queue.length) {
+      const item = queue[next++];
+      if (!item) break;
+      if (!considered.has(item.source.id)) {
+        considered.add(item.source.id);
+        candidates.push(item.source);
+      }
+      if (item.depth >= 8) continue;
+      for (const id of [...Object.keys(item.source.dependencies), ...item.source.links].slice(
         0,
         128,
       )) {
         const linked = current.get(id);
         if (linked) enqueue(linked, item.depth + 1, `causal link from ${item.source.id}`);
       }
+    }
   }
-  candidates.sort((a, b) => Number(a.kind === "summary") - Number(b.kind === "summary"));
+  for (const id of input.anchors?.slice(0, 128) ?? []) {
+    const anchor = current.get(id);
+    if (anchor) enqueue(anchor, 0, "explicit causal source");
+  }
+  for (const source of used) enqueue(source, 0, "mandatory");
+  expand();
+  for (const source of ranked) enqueue(source, 0, "scoped lexical or requested source");
+  expand();
   for (const source of candidates) {
-    const candidate = `${text}\n\n${render(source)}`;
-    if (estimate(candidate) <= allowance) {
-      if (input.hosted && localOnly.has(source.id))
+    if (included.has(source.id)) continue;
+    const group = dependencyGroup(source, current, included);
+    const candidate = group ? [text, ...group.map(render)].join("\n\n") : "";
+    if (group && estimate(candidate) <= allowance) {
+      if (input.hosted && group.some((item) => localOnly.has(item.id)))
         throw new Error("local-only: hosted transfer forbidden");
-      used.push(source);
+      for (const item of group) {
+        included.add(item.id);
+        used.push(item);
+        reasons[item.id] ??= `dependency of ${source.id}`;
+      }
       text = candidate;
     } else {
-      omitted.push({ id: source.id, reason: "optional budget" });
+      omitted.push({
+        id: source.id,
+        reason:
+          group?.length === 1 ? "optional budget" : "dependency unavailable within optional budget",
+      });
       delete reasons[source.id];
     }
   }
   for (const source of optional)
-    if (!selected.has(source.id))
+    if (!included.has(source.id) && !considered.has(source.id))
       omitted.push({ id: source.id, reason: "relevance or retrieval limit" });
   return { text, used, omitted, tokens: estimate(text), reasons };
+}
+
+/** Pack version-bound support and its claim together, with support first. */
+function dependencyGroup(
+  source: Evidence,
+  current: Map<string, Evidence>,
+  included: Set<string>,
+): Evidence[] | null {
+  const group = new Map<string, Evidence>();
+  const visited = new Set<string>();
+  function visit(item: Evidence): boolean {
+    if (included.has(item.id) || group.has(item.id)) return true;
+    if (visited.has(item.id)) return true;
+    if (visited.size >= 128) return false;
+    visited.add(item.id);
+    for (const id of Object.keys(item.dependencies)) {
+      const dependency = current.get(id);
+      if (!dependency || !visit(dependency)) return false;
+    }
+    group.set(item.id, item);
+    return true;
+  }
+  return visit(source) ? [...group.values()] : null;
 }
 
 function estimate(text: string): number {
@@ -199,24 +238,73 @@ function render(source: Evidence): string {
 
 /** Disposable scoped index: callers have already removed unauthorized and stale sources. */
 function rankLexical(sources: Evidence[], query: string): Evidence[] {
-  const terms = query.match(/[\p{L}\p{N}]+/gu)?.slice(0, 12) ?? [];
-  if (!terms.length || !sources.length) return [];
+  const frequencies = new Map(
+    words(query)
+      .filter((term) => !stopWords.has(term))
+      .map((term) => [term, 0]),
+  );
+  if (!frequencies.size || !sources.length) return [];
+  const documents = sources.map((source) => {
+    const label = words(source.id);
+    const body = words(`${source.section === "all" ? "" : source.section} ${source.text}`);
+    for (const term of new Set([...label, ...body])) {
+      const frequency = frequencies.get(term);
+      if (frequency !== undefined) frequencies.set(term, frequency + 1);
+    }
+    return { source, label: label.join(" "), body: body.join(" ") };
+  });
+  const terms = [...frequencies]
+    .filter(([, frequency]) => frequency > 0)
+    .sort(
+      ([first, firstFrequency], [second, secondFrequency]) =>
+        firstFrequency - secondFrequency || second.length - first.length,
+    )
+    .slice(0, 24)
+    .map(([term]) => `"${term}"`);
+  if (!terms.length) return [];
   const db = new DatabaseSync(":memory:");
   try {
-    db.exec("CREATE VIRTUAL TABLE search USING fts5(id UNINDEXED, text, tokenize='unicode61')");
-    const insert = db.prepare("INSERT INTO search VALUES (?, ?)");
-    for (const source of sources) insert.run(source.id, `${source.id} ${source.text}`);
+    db.exec("CREATE VIRTUAL TABLE search USING fts5(id UNINDEXED, label, body, cursor UNINDEXED)");
+    const insert = db.prepare("INSERT INTO search VALUES (?, ?, ?, ?)");
+    for (const { source, label, body } of documents)
+      insert.run(source.id, label, body, source.cursor);
     const byId = new Map(sources.map((source) => [source.id, source]));
     const rows = db
-      .prepare("SELECT id FROM search WHERE search MATCH ? ORDER BY bm25(search), id LIMIT 32")
-      .all(terms.map((term) => `"${term}"`).join(" OR "));
-    return rows
-      .flatMap((row) => {
-        const source = byId.get(String(row.id));
-        return source ? [source] : [];
-      })
-      .sort((a, b) => Number(a.kind === "summary") - Number(b.kind === "summary"));
+      .prepare(
+        "SELECT id FROM search WHERE search MATCH ? ORDER BY bm25(search, 0, 2, 1), cursor DESC, id LIMIT 32",
+      )
+      .all(terms.join(" OR "));
+    return rows.flatMap((row) => {
+      const source = byId.get(String(row.id));
+      return source ? [source] : [];
+    });
   } finally {
     db.close();
   }
+}
+
+const stopWords = new Set(
+  `a an and are at be before can could for from get got had has have how i in is it its look me my next of on or our please so started take than that the their then this to up us was we were what when which will with would you your
+  au aux avec ce ces cet chez dans de des du elle en est et il je la le les leur lui mais nous ou par pas pour que quel qui se si son sur tu un une vous
+  أنا أنت أو إلى اللي أن بعد بلا ديال ذلك في قد كيف لا لي ما مع من هذا هذه هو هي و واش كان على علاش`.split(
+    /\s+/u,
+  ),
+);
+
+function words(text: string): string[] {
+  const normalized = text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[\p{M}\u0640]/gu, "")
+    .replace(/[آأإ]/gu, "ا")
+    .replace(/ى/gu, "ي");
+  return (normalized.match(/[\p{L}\p{N}]+/gu) ?? []).map(normalizeWord);
+}
+
+function normalizeWord(word: string): string {
+  if (!/\p{Script=Arabic}/u.test(word)) return word;
+  return word.replace(
+    /^(?:[وف](?:[بكل]?ال|لل)|[بكل]ال|لل|ال|[وف][بكل]|[وف]|[بكل])(?=\p{Script=Arabic}{3})/u,
+    "",
+  );
 }

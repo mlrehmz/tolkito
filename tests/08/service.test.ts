@@ -289,3 +289,21 @@ test("08.3 slow local streaming preserves a complete 140-batch draft for review"
     "receipt",
   );
 });
+
+test("08.1 drafting with a provider after approval preserves the decision used to create a script", async (t) => {
+  const r = await room(t, scripted([]));
+  await r.issue({ action: brief });
+  await r.issue({ action: { kind: "resolve", text: "Start with coffee" } });
+  const decision = (await r.feed()).findLast((e) => e.direction?.status === "Decided");
+  assert.ok(decision);
+  await r.issue({ op: "send", text: "Draft the approved coffee scene." });
+  await r.until("completed");
+  await r.issue({
+    op: "script",
+    action: { kind: "create", decision: decision.event, lines, reason: "Use the resulting draft" },
+  });
+  assert.equal(
+    (await r.feed()).findLast((e) => e.script)?.script?.history[0]?.source,
+    decision.event,
+  );
+});

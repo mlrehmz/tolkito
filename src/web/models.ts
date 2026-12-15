@@ -43,7 +43,7 @@ export function bindModels(
       busy || !provider?.configured || (vendor.value !== "manual" && !item?.available);
     node("modelCost").textContent =
       hosted && state
-        ? `${state.runtime.approval === "automatic" ? "Requests are sent automatically to the selected provider." : state.runtime.approval === "browser" ? "Review each outgoing request in the app." : "Approve each transfer in your terminal."} ${state.runtime.used} of ${state.runtime.requestLimit} requests used in this workspace. Check free usage with your provider.`
+        ? `${state.runtime.approval === "automatic" ? "Requests are sent automatically to the selected provider." : state.runtime.approval === "browser" ? "Review each outgoing request in the app." : "Approve each transfer in your terminal."} ${state.runtime.used} of ${state.runtime.requestLimit} requests used in this workspace. Confirmed total: ${state.runtime.confirmedTokens.toLocaleString()} tokens${state.runtime.unknownRequests ? ` · ${state.runtime.unknownRequests} request with unknown usage` : ""}. Provider totals include prompt and output. Check your provider for account-wide usage and costs.`
         : "";
   }
   function list() {

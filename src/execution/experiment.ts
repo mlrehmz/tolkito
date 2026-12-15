@@ -84,6 +84,7 @@ export async function compare(
               if (!Number.isSafeInteger(part.tokens) || part.tokens < 0)
                 return fail("Invalid provider event", pair);
               pair.tokens[index as 0 | 1] = part.tokens;
+              if (part.truncated) return fail("Comparison output reached the token limit", pair);
               if (checkpoint && !(await checkpoint({ pairs, attempts })))
                 return fail("Comparison no longer authorized", pair);
               complete = true;

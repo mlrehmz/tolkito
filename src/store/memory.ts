@@ -99,10 +99,22 @@ export function clearDerived(db: DatabaseSync, invalid?: string[]) {
   if (typeof first !== "number") return false;
   redactScriptSources(db, first);
   forgetStudies(db, first);
-  db.prepare(`UPDATE events SET payload=NULL, links=json_remove(links,'$.generation','$.direction')
- WHERE cursor>=? AND (type IN ('batch','running','direction') OR (type='queued' AND actor='system'))`).run(
-    first,
-  );
+  const derived = "(type IN ('batch','running','direction') OR (type='queued' AND actor='system'))";
+  // A fork reads a prefix of its ancestors by reference. Store a visibility
+  // restriction for that prefix, and physically redact only this branch's rows.
+  // A backup image has no active projection and clears all derived copies.
+  if (invalid) {
+    db.prepare(`INSERT OR IGNORE INTO branchRedactions(cursor,branch)
+      SELECT cursor,(SELECT id FROM active) FROM main.events
+      WHERE cursor>=? AND timeline<>(SELECT id FROM active)
+        AND cursor IN (SELECT cursor FROM events WHERE cursor>=?) AND ${derived}`).run(
+      first,
+      first,
+    );
+  }
+  const own = invalid ? "AND timeline=(SELECT id FROM active)" : "";
+  db.prepare(`UPDATE main.events SET payload=NULL, links=json_remove(links,'$.generation','$.direction')
+    WHERE cursor>=? ${own} AND ${derived}`).run(first);
   resetPlan(db);
   return true;
 }
@@ -121,8 +133,11 @@ export function resetPlan(db: DatabaseSync) {
 function root(db: DatabaseSync) {
   return join(dirname(String(db.prepare("PRAGMA database_list").get()?.file)), "references");
 }
-export function checkFiles(db: DatabaseSync, state: State) {
-  for (const file of Object.values(state.files ?? {})) {
-    if (readReference(root(db), file.name).hash !== file.hash) throw Error("Approval expired");
+export function checkFiles(db: DatabaseSync, state: State, selected?: readonly string[]) {
+  const files = state.files ?? {};
+  for (const id of selected ?? Object.keys(files)) {
+    const file = files[id];
+    if (!file || readReference(root(db), file.name).hash !== file.hash)
+      throw Error("Approval expired");
   }
 }

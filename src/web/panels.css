@@ -253,3 +253,15 @@
 .drawer-grip {
   top: calc(50% + 20px);
 }
+@media (min-width: 1320px) {
+  #workspace:has(.context-body:not([hidden])) {
+    --visible-drawer-width: min(var(--context-width, 470px), 32vw);
+    padding-inline-end: var(--visible-drawer-width);
+  }
+  .context-body {
+    width: var(--visible-drawer-width);
+  }
+  .drawer-grip {
+    right: calc(var(--visible-drawer-width) - 8px);
+  }
+}

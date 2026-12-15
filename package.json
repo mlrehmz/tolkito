@@ -14,7 +14,7 @@
     "test:layer": "node --experimental-strip-types run-tests.ts --layer",
     "privacy": "node --experimental-strip-types privacy.ts && node --experimental-strip-types package-check.ts",
     "check:comparison": "tsc -p labs/durability/comparison && tsc -p labs/durability/comparison --exactOptionalPropertyTypes --skipLibCheck",
-    "test:ui": "npm run build && node tests/04/ui.cjs && node tests/05/ui.cjs && node tests/06/ui.cjs && node tests/07/ui.cjs && node tests/08/ui.cjs && node tests/09/ui.cjs && node tests/10/ui.cjs && node tests/04/workspace.cjs && node tests/05/mentions.ui.cjs && node tests/04/intent.cjs && node tests/04/transfer.ui.cjs && node tests/04/desktop.cjs && node tests/04/session-ui.cjs",
+    "test:ui": "npm run build && node tests/04/ui.cjs && node tests/05/ui.cjs && node tests/06/ui.cjs && node tests/07/ui.cjs && node tests/08/ui.cjs && node tests/09/ui.cjs && node tests/10/ui.cjs && node tests/11/ui.cjs && node tests/04/workspace.cjs && node tests/05/mentions.ui.cjs && node tests/04/intent.cjs && node tests/04/transfer.ui.cjs && node tests/04/desktop.cjs && node tests/04/session-ui.cjs",
     "start": "node dist/app/start.js",
     "desktop": "TOLKITO_DESKTOP=1 TOLKITO_KEYRING=1 node dist/app/start.js"
   },

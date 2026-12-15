@@ -16,8 +16,10 @@ The creator controls taste and local reference access. Recheck revisions, cutoff
 
 ## Verification
 
-Run `npm run test:layer -- 07`, then `npm test`. Include stale summaries, foreign projects and revoked references.
+Run `npm run test:layer -- 07`, then `npm test`. Include stale summaries, foreign projects, revoked references, explicit anchors competing with lexical hits under a tight budget, and bounded causal cycles with complete version-bound support.
 
 ## Change impact
 
 Recheck store invalidation, agent prompts, policy and web inspection.
+
+The collaboration repair will inspect the inputs of independent roots, a consulted teammate, the returning caller, and a downstream dependent. The approved brief, permitted peer evidence and exact source IDs must persist across those boundaries. Unrelated branches and hidden drafts remain excluded.

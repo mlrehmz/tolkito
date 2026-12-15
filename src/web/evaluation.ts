@@ -123,11 +123,25 @@ export function evaluationControls(
           `Hypothesis · ${study.proposal.hypothesis}\nProtected criteria · ${study.proposal.plan.protected}\nRisk · ${study.proposal.risk}\nFrozen stable version ${study.baseline.version} · current ${result.current}`,
           true,
         );
-        for (const sample of report.cases)
+        const protectedLosses: string[] = [];
+        for (const [caseIndex, sample] of report.cases.entries()) {
+          const baselineChoice = sample.variantChoice === "A" ? "B" : "A";
+          const losingDimensions = dimensions.filter((_, index) => {
+            const choice = sample.judgment.dimensions[index];
+            return choice === baselineChoice || choice === "Neither";
+          });
+          if (losingDimensions.length)
+            protectedLosses.push(`Case ${caseIndex + 1}: ${losingDimensions.join(", ")}`);
           paragraph(
             content,
             `Case · ${sample.input}\nVariant was ${sample.variantChoice}\nChoice ${sample.judgment.choice} · ${sample.judgment.note}\n${dimensions.map((label, i) => `${label} · ${sample.judgment.dimensions[i]}`).join("\n")}\n${sample.judgment.hardFailure ? "Hard failure\n" : ""}Tokens ${sample.tokens.join(" / ")} · duration ${Math.round(sample.elapsedMs ?? 0)} ms\nBaseline\n${sample.baseline}\nVariant\n${sample.variant}`,
             true,
+          );
+        }
+        if (protectedLosses.length)
+          paragraph(
+            content,
+            `Review before promotion. Baseline-favoring or Neither dimensions: ${protectedLosses.join("; ")}. Address these tradeoffs in the required promotion reason. A comparison alone does not establish improvement.`,
           );
         if (result.eligible)
           confirmation(

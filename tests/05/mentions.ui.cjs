@@ -15,7 +15,13 @@ const { chromium } = require("playwright-core");
     async *stream({ text }) {
       addressed.push(text);
       yield { type: "delta", text: "A useful response.", sequence: 1 };
-      yield { type: "done", tokens: 8 };
+      yield {
+        type: "done",
+        tokens: 8,
+        ...(text.includes("Meadowbox") && !text.includes("Quoted output")
+          ? { truncated: true }
+          : {}),
+      };
     },
   });
   const service = await listen(app);
@@ -191,19 +197,21 @@ const { chromium } = require("playwright-core");
       if (request.url() === `${service.origin}/api` && request.postDataJSON()?.op === "send")
         requests.push(request.postDataJSON());
     });
-    await input.fill("Can you review (@Critic)?");
+    await input.fill("@Interviewer Write a social ad for a team planning app.");
     await page.locator("#send").click();
     await page.locator("article[data-task] .turn-state").filter({ hasText: "Saved" }).waitFor();
     assert.equal(addressed.length, 1);
-    assert.deepEqual(requests[0].recipients, ["Critic"]);
-    assert.equal(requests[0].text, "Can you review (@Critic)?");
-    assert.match(await page.locator("article[data-task] b").innerText(), /Critic/);
+    assert.deepEqual(requests[0].recipients, ["Interviewer"]);
+    assert.equal(requests[0].text, "@Interviewer Write a social ad for a team planning app.");
+    assert.match(await page.locator("article[data-task] b").innerText(), /Interviewer/);
     assert.equal(
       await recipients.isVisible(),
       false,
       "acknowledged drafts clear their recipient chips",
     );
     await page.getByRole("button", { name: "Reply", exact: true }).click();
+    assert.equal(await page.locator("#recipientLabel").innerText(), "Replying to Interviewer");
+    assert.equal(await input.getAttribute("placeholder"), "Reply to Interviewer…");
     await input.fill("Please reconsider @Writer");
     await page.locator("#send").click();
     await page
@@ -223,6 +231,70 @@ const { chromium } = require("playwright-core");
       .waitFor();
     assert.deepEqual(requests[1].recipients, ["Writer"]);
     assert.equal(addressed.length, 2);
+    await page
+      .locator("article[data-task]")
+      .first()
+      .getByRole("button", { name: "Reply", exact: true })
+      .click();
+    await input.fill("Work on that with the team.");
+    await page.locator("#send").click();
+    await page
+      .locator("article[data-task]")
+      .nth(2)
+      .locator(".turn-state")
+      .filter({ hasText: "Saved" })
+      .waitFor();
+    assert.ok(requests[2].replyTo);
+    assert.equal(requests[2].recipients, undefined);
+    assert.match(
+      await page.locator("article[data-task]").nth(2).locator("b").innerText(),
+      /Interviewer/,
+    );
+    assert.match(addressed.at(-1), /social ad for a team planning app/);
+    await page
+      .locator("article[data-task]")
+      .nth(2)
+      .getByRole("button", { name: "Plan team discussion" })
+      .click();
+    await page.getByRole("region", { name: "Brief & plan" }).waitFor({ state: "visible" });
+    assert.equal(
+      await page.locator("#briefIntent").inputValue(),
+      "Write a social ad for a team planning app.",
+    );
+    assert.equal(
+      await page.locator("#briefIntent").evaluate((input) => input === document.activeElement),
+      true,
+    );
+    await page.locator('[data-close-context="directionBody"]').click();
+    await input.fill("@Interviewer Write a Meadowbox ad.");
+    await page.locator("#send").click();
+    await page
+      .getByText("Output limit reached · partial reply saved", { exact: true })
+      .first()
+      .waitFor();
+    assert.equal(await page.locator("#recipientLabel").innerText(), "To Interviewer");
+    await page.getByRole("button", { name: "Continue reply" }).click();
+    assert.equal(await input.inputValue(), "Continue");
+    await page.locator("#send").click();
+    await page
+      .locator("article[data-task]")
+      .nth(4)
+      .locator(".turn-state")
+      .filter({ hasText: "Saved" })
+      .waitFor();
+    assert.match(addressed.at(-1), /Original creator request.*Meadowbox/s);
+    assert.match(addressed.at(-1), /Quoted output from Interviewer/);
+    await input.fill("@Director any updates?");
+    await page.locator("#send").click();
+    await page.locator("article.workspace-status").last().waitFor();
+    await input.fill("ok");
+    assert.equal(await page.locator("#recipientLabel").innerText(), "To Director");
+    await page.locator("#send").click();
+    await page.waitForFunction(
+      () => document.querySelectorAll("article.workspace-status").length === 2,
+    );
+    assert.deepEqual(requests.at(-1).recipients, ["Director"]);
+    assert.equal(addressed.length, 5);
   } finally {
     await browser.close();
     await service.close();

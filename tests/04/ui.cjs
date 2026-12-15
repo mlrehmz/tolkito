@@ -410,7 +410,13 @@ const until = async (check) => {
       const stopStarted = performance.now();
       await streamPage.keyboard.press("Escape");
       await streamPage.waitForFunction(() =>
-        document.querySelector("#notice").textContent.includes("Uncertain"),
+        document.querySelector("#notice").textContent.includes("provider stop unconfirmed"),
+      );
+      assert.equal(
+        await streamPage
+          .getByText("Check that the previous request stopped before continuing.")
+          .count(),
+        1,
       );
       await until(() => flights[sample].closed);
       metrics.providerTermination.push({

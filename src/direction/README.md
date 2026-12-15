@@ -14,7 +14,7 @@ Pure planning uses role contracts. Integration tests use disposable profiles, sc
 
 ## State and privacy
 
-The room owns revision history and reservations across restarts. Independent speakers receive only the frozen brief. Never put project text in diagnostics.
+The room owns revision history and reservations across restarts. Independent speakers receive the frozen brief, role instructions and the same creator-authored instructions/preferences. Retrieved notes, examples and peer drafts stay excluded until a dependent stage is authorized. A memory edit invalidates stale work before another attempt. Never put project text in diagnostics.
 
 ## Verification
 
@@ -38,3 +38,7 @@ An optional Director proposal needs explicit planning approval. Malformed JSON o
 A specialist deadline requests cancellation. If the provider ignores cancellation, the slot remains occupied until it stops. Missing termination evidence requires confirmation. Similarity warnings use case, whitespace and punctuation normalization. This check does not evaluate semantic equivalence.
 
 Layer 08 · See [script revisions](../scripts/README.md) for approved export, attribution and stale edits.
+
+### Team planning
+
+Keep the Shorts template as a fallback. A distinct team-planning action obtains a finite graph from the Director, validates known role identities, roots, deadlines implied by the existing runner, dependencies and budget, then presents it for creator approval. Preserve the independent Writer and Critic proposals. A dependent stage can request a peer through a typed action and resume only after the peer returns. The plan approves the scope, and the scheduler owns dispatch, recovery and event receipts.

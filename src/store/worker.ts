@@ -5,6 +5,18 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { spoken } from "../scripts/index.ts";
 import type { Message, Request, Result, Scope } from "../studio/contracts.ts";
+import {
+  catalog,
+  checkpoint,
+  fork,
+  initializeTimelines,
+  lookup,
+  restrictInherited,
+  revoke,
+  selectBranch,
+  state,
+} from "../timelines/index.ts";
+import { compare, merge } from "../timelines/merge.ts";
 import { inspectEvaluation, releaseView, restoreOptions } from "./evaluation.ts";
 import { interrupt, overview } from "./evolution.ts";
 import { clearDerived } from "./memory.ts";
@@ -17,6 +29,8 @@ let db: DatabaseSync;
 let owner: DatabaseSync;
 let blocked = false;
 let scope: Scope;
+let rootScope: Scope;
+let lastClaim = "";
 let restoreSource: string | undefined;
 let restoreScope: string | undefined;
 
@@ -79,6 +93,49 @@ function initialize() {
       String(db.prepare("SELECT value FROM metadata WHERE key='scope'").get()?.value),
     );
   }
+  rootScope = scope;
+  const extension = db
+    .prepare("SELECT value FROM metadata WHERE key='timelineSchema'")
+    .get()?.value;
+  if (extension !== undefined && extension !== "1") throw Error("Unsupported timeline schema");
+  const migration = extension === undefined;
+  let image: string | undefined;
+  if (migration) {
+    if (version > 0) {
+      image = join(dir, `pre-timelines-${randomUUID()}.sqlite`);
+      db.prepare("VACUUM INTO ?").run(image);
+      const previous = new DatabaseSync(image);
+      try {
+        previous.exec("BEGIN IMMEDIATE");
+        previous.prepare("INSERT OR REPLACE INTO metadata VALUES('restoreSource',?)").run(dir);
+        previous
+          .prepare("INSERT OR REPLACE INTO metadata VALUES('restoreScope',?)")
+          .run(JSON.stringify(scope));
+        previous.prepare("INSERT OR REPLACE INTO metadata VALUES('recoveryHold','true')").run();
+        previous.exec("COMMIT");
+      } finally {
+        previous.close();
+      }
+    }
+    db.exec("BEGIN IMMEDIATE");
+  }
+  try {
+    initializeTimelines(db, scope);
+    if (migration) {
+      db.prepare("INSERT OR REPLACE INTO main.metadata VALUES('timelineSchema','1')").run();
+      db.prepare("INSERT OR REPLACE INTO main.metadata VALUES('timelineUpgradeBackup',?)").run(
+        image ?? "",
+      );
+      db.exec("COMMIT");
+    }
+  } catch (error) {
+    if (migration) db.exec("ROLLBACK");
+    throw error;
+  }
+  const initial = lookup(db, scope.timeline);
+  if (!initial) throw Error("Missing root timeline");
+  selectBranch(db, initial);
+  if (!db.prepare("SELECT 1 FROM forkState LIMIT 1").get()) checkpoint(db, scope, head());
   const source = db.prepare("SELECT value FROM metadata WHERE key='restoreSource'").get()?.value;
   if (source !== undefined) {
     restoreSource = String(source);
@@ -89,11 +146,19 @@ function initialize() {
     db.prepare("INSERT OR REPLACE INTO metadata VALUES('recoveryHold','true')").run();
   }
   if (!restoreSource) interrupt(db);
-  if (!restoreSource && db.prepare("SELECT 1 FROM metadata WHERE key='tasks'").get()) {
-    db.exec("BEGIN IMMEDIATE");
-    turns(db, scope).recover();
-    db.exec("COMMIT");
-  }
+  if (!restoreSource)
+    for (const branch of catalog(db)) {
+      selectBranch(db, branch);
+      interrupt(db);
+      if (db.prepare("SELECT 1 FROM metadata WHERE key='tasks'").get()) {
+        db.exec("BEGIN IMMEDIATE");
+        turns(db, branch.scope).recover();
+        db.exec("COMMIT");
+      }
+    }
+  const root = lookup(db, rootScope.timeline);
+  if (!root) throw Error("Missing root timeline");
+  selectBranch(db, root);
 }
 
 function head() {
@@ -152,7 +217,7 @@ function sourceDeletions(
 }
 // Called inside the transaction that makes a deletion visible.
 function redactMessage(event: string) {
-  db.prepare("UPDATE events SET payload=NULL WHERE id=?").run(event);
+  db.prepare("UPDATE main.events SET payload=NULL WHERE id=?").run(event);
   db.prepare("UPDATE receipts SET fingerprint='' WHERE event=?").run(event);
   db.prepare("INSERT OR IGNORE INTO deletions VALUES(?)").run(event);
 }
@@ -171,7 +236,7 @@ function synchronizeDeletions() {
       // its new cursor must commit together for connected and returning readers.
       if (!visible.get(id)) continue;
       redactMessage(id);
-      db.prepare(`INSERT INTO events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links)
+      db.prepare(`INSERT INTO main.events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links)
        VALUES(?,?,?,?,?,'system','[]','deleted',NULL,?,?)`).run(
         randomUUID(),
         scope.project,
@@ -188,12 +253,123 @@ function synchronizeDeletions() {
     throw error;
   }
 }
-function command(request: TurnCommand | Extract<Request, { op: "post" | "delete" }>): Result {
+function acceptMerge(request: Extract<Request, { op: "merge" }>): Result {
+  const event = randomUUID();
+  if (!merge(db, scope, request, event)) return { kind: "error", code: "conflict" };
+  const cursor = Number(
+    db
+      .prepare(
+        "INSERT INTO main.events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links) VALUES(?,?,?,?,?,'creator','[]','script',NULL,?,?)",
+      )
+      .run(
+        event,
+        scope.project,
+        scope.timeline,
+        scope.room,
+        scope.thread,
+        request.id,
+        JSON.stringify({ trigger: "merge" }),
+      ).lastInsertRowid,
+  );
+  return { kind: "receipt", event, cursor };
+}
+function withdraw(request: Extract<Request, { op: "revokeTimeline" }>): Result {
+  const before = catalog(db).map((b) => ({
+    id: b.scope.timeline,
+    tasks: JSON.parse(state(db, b.scope.timeline, "tasks") ?? "[]") as { id: string }[],
+    studies: JSON.parse(state(db, b.scope.timeline, "experiments") ?? '{"studies":[]}').studies as {
+      id: string;
+    }[],
+  }));
+  if (!revoke(db, scope, request.source)) return { kind: "error", code: "denied" };
+  const event = randomUUID();
+  const cursor = Number(
+    db
+      .prepare(
+        "INSERT INTO main.events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links) VALUES(?,?,?,?,?,'creator','[]','withdrawal',NULL,?,'{}')",
+      )
+      .run(event, scope.project, scope.timeline, scope.room, scope.thread, request.id)
+      .lastInsertRowid,
+  );
+  for (const branch of catalog(db)) {
+    const raw = state(db, branch.scope.timeline, "script");
+    if (!raw) continue;
+    const saved = JSON.parse(raw);
+    const notification = branch.scope.timeline === scope.timeline ? event : randomUUID();
+    if (notification !== event)
+      db.prepare(
+        "INSERT INTO main.events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links) VALUES(?,?,?,?,?,'system','[]','withdrawal',NULL,?,?)",
+      ).run(
+        notification,
+        branch.scope.project,
+        branch.scope.timeline,
+        branch.scope.room,
+        branch.scope.thread,
+        randomUUID(),
+        JSON.stringify({ trigger: "source withdrawn" }),
+      );
+    saved.event = notification;
+    if (branch.parent)
+      db.prepare("UPDATE branchData SET value=? WHERE branch=? AND key='script'").run(
+        JSON.stringify(saved),
+        branch.scope.timeline,
+      );
+    else
+      db.prepare("UPDATE main.metadata SET value=? WHERE key='script'").run(JSON.stringify(saved));
+  }
+  const removed = before.map((b) => {
+    const remaining: { id: string; afterStop?: string }[] = JSON.parse(
+      state(db, b.id, "tasks") ?? "[]",
+    );
+    const lab = JSON.parse(state(db, b.id, "experiments") ?? '{"studies":[]}');
+    return {
+      tasks: b.tasks.filter(
+        (task) => !remaining.some((item) => item.id === task.id && item.afterStop !== "stale"),
+      ),
+      studies: b.studies.filter(
+        (study) => !lab.studies.some((item: { id: string }) => item.id === study.id),
+      ),
+    };
+  });
+  return {
+    kind: "receipt",
+    event,
+    cursor,
+    stoppedTasks: removed.flatMap((b) => b.tasks.map((t) => t.id)),
+    stoppedStudies: removed.flatMap((b) => b.studies.map((t) => t.id)),
+  };
+}
+function command(
+  request:
+    | TurnCommand
+    | Extract<Request, { op: "fork" | "merge" | "revokeTimeline" }>
+    | Extract<Request, { op: "post" | "delete" }>,
+): Result {
+  if (
+    request.op === "delete" ||
+    ((request.op === "post" || request.op === "send") && request.revisionOf)
+  ) {
+    const id = request.op === "delete" ? request.event : request.revisionOf;
+    if (
+      !db
+        .prepare("SELECT 1 FROM main.events WHERE id=? AND timeline=?")
+        .get(id ?? "", scope.timeline)
+    )
+      return { kind: "error", code: "denied" };
+  }
   const old = db
     .prepare("SELECT fingerprint,event,cursor FROM receipts WHERE command=?")
     .get(request.id);
   if (old) {
     // A revoked command must not reveal whether a guessed payload matches.
+    if (
+      !db
+        .prepare(
+          "SELECT 1 FROM main.events WHERE id=? AND (timeline=? OR (type='fork' AND timeline IN (SELECT id FROM branches WHERE parent=? AND revoked=0)))",
+        )
+        .get(String(old.event), scope.timeline, scope.timeline)
+    )
+      return { kind: "error", code: "denied" };
     if (!old.fingerprint) return { kind: "error", code: "denied" };
     if (old.fingerprint !== fingerprint(request)) return { kind: "error", code: "conflict" };
     return { kind: "receipt", event: String(old.event), cursor: Number(old.cursor) };
@@ -241,7 +417,29 @@ function command(request: TurnCommand | Extract<Request, { op: "post" | "delete"
   db.exec("BEGIN IMMEDIATE");
   try {
     if (request.op !== "post" && request.op !== "delete") {
-      const result = turns(db, scope).command(request);
+      const result: Result =
+        request.op === "fork"
+          ? fork(db, request)
+          : request.op === "revokeTimeline"
+            ? withdraw(request)
+            : request.op === "merge"
+              ? acceptMerge(request)
+              : turns(db, scope).command(request);
+      // Count actual queued work inside the transaction. Mentions can fan out
+      // without explicit recipients, and a status response takes no queue slot.
+      if (result.kind === "receipt" && (request.op === "send" || request.op === "direct")) {
+        const queued = db
+          .prepare(`
+          SELECT sum(json_array_length(value)) AS count FROM (
+            SELECT value FROM main.metadata WHERE key='tasks'
+            UNION ALL SELECT value FROM branchData WHERE key='tasks'
+          )`)
+          .get();
+        if (Number(queued?.count) > 128) {
+          db.exec("ROLLBACK");
+          return { kind: "error", code: "unavailable" };
+        }
+      }
       if (result.kind === "receipt")
         db.prepare("INSERT INTO receipts VALUES(?,?,?,?)").run(
           request.id,
@@ -249,6 +447,15 @@ function command(request: TurnCommand | Extract<Request, { op: "post" | "delete"
           result.event,
           result.cursor,
         );
+      if (result.kind === "receipt" && request.op === "direct" && request.action.kind === "brief")
+        db.prepare("INSERT OR IGNORE INTO projectAllowance VALUES(1,?,0)").run(
+          request.action.limit,
+        );
+      if (
+        result.kind === "receipt" &&
+        ["direct", "memory", "script", "evaluate", "merge"].includes(request.op)
+      )
+        checkpoint(db, scope, head());
       db.exec(result.kind === "receipt" ? "COMMIT" : "ROLLBACK");
       return result;
     }
@@ -257,7 +464,7 @@ function command(request: TurnCommand | Extract<Request, { op: "post" | "delete"
       redactMessage(request.event);
     }
     const inserted = db
-      .prepare(`INSERT INTO events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links)
+      .prepare(`INSERT INTO main.events(id,project,timeline,room,thread,actor,recipients,type,payload,command,links)
       VALUES(?,?,?,?,?,'creator','[]',?,?,?,?)`)
       .run(
         event,
@@ -332,10 +539,58 @@ async function execute(request: Request | Internal): Promise<Outcome> {
   )
     return { kind: "error", code: "unavailable" };
   try {
+    if (restoreSource) {
+      const sourceDb = new DatabaseSync(join(restoreSource, "room.sqlite"), { readOnly: true });
+      try {
+        const revoked = sourceDb.prepare("SELECT id,parent FROM branches WHERE revoked=1").all();
+        if (revoked.some((row) => lookup(db, String(row.id)))) {
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            for (const row of revoked) {
+              const parent = lookup(db, String(row.parent));
+              if (parent) revoke(db, parent.scope, String(row.id));
+            }
+            db.exec("COMMIT");
+          } catch (error) {
+            db.exec("ROLLBACK");
+            throw error;
+          }
+        }
+      } finally {
+        sourceDb.close();
+      }
+    }
+    let routed: string | undefined;
+    if ("attempt" in request || request.op === "checkpoint" || request.op === "settle") {
+      routed = catalog(db).find((b) => {
+        if ("attempt" in request)
+          return JSON.parse(state(db, b.scope.timeline, "tasks") ?? "[]").some(
+            (t: { attempt?: string }) => t.attempt === request.attempt,
+          );
+        return JSON.parse(
+          state(db, b.scope.timeline, "experiments") ?? '{"studies":[]}',
+        ).studies.some((s: { id: string }) => s.id === request.id);
+      })?.scope.timeline;
+      if (!routed) return { kind: "idle" };
+    }
+    const id =
+      routed ??
+      (request.op === "open"
+        ? request.timeline
+        : "scope" in request
+          ? request.scope.timeline
+          : undefined);
+    const selected = lookup(db, id ?? rootScope.timeline);
+    if (!selected) return { kind: "error", code: "denied" };
+    scope = selected.scope;
+    selectBranch(db, selected);
+    restrictInherited(db, selected);
     synchronizeDeletions();
     if (request.op === "open") return { kind: "room", scope, cursor: head() };
     if (request.op === "capabilities") {
-      const settings = db.prepare("SELECT value FROM metadata WHERE key='layout'").get()?.value;
+      const settings = db
+        .prepare("SELECT value FROM main.metadata WHERE key='layout'")
+        .get()?.value;
       return {
         kind: "capabilities",
         writer: false,
@@ -344,7 +599,7 @@ async function execute(request: Request | Internal): Promise<Outcome> {
     }
     if (request.op === "layout") {
       if (restoreSource) return { kind: "error", code: "denied" };
-      db.prepare("INSERT OR REPLACE INTO metadata VALUES('layout',?)").run(request.settings);
+      db.prepare("INSERT OR REPLACE INTO main.metadata VALUES('layout',?)").run(request.settings);
       return { kind: "layout" };
     }
     if (restoreSource && request.op !== "read" && request.op !== "feed" && request.op !== "export")
@@ -358,7 +613,40 @@ async function execute(request: Request | Internal): Promise<Outcome> {
     ) {
       db.exec("BEGIN IMMEDIATE");
       try {
-        const result = turns(db, scope).internal(request);
+        let result: Outcome = { kind: "idle" };
+        if (request.op === "claim") {
+          const branches = catalog(db);
+          const occupied = branches.some(
+            (b) =>
+              JSON.parse(state(db, b.scope.timeline, "tasks") ?? "[]").some(
+                (t: { state: string }) => ["running", "stopping", "uncertain"].includes(t.state),
+              ) ||
+              JSON.parse(
+                state(db, b.scope.timeline, "experiments") ?? '{"studies":[]}',
+              ).studies.some(
+                (s: { claimed?: boolean; status?: string }) => s.claimed && s.status === "running",
+              ),
+          );
+          if (!occupied) {
+            const start =
+              (branches.findIndex((b) => b.scope.timeline === lastClaim) + 1) % branches.length;
+            for (let n = 0; n < branches.length; n++) {
+              const b = branches[(start + n) % branches.length];
+              if (!b) continue;
+              scope = b.scope;
+              selectBranch(db, b);
+              restrictInherited(db, b);
+              result = turns(db, scope).internal(request);
+              if (result.kind !== "idle") {
+                if (result.kind === "claim")
+                  db.prepare("UPDATE projectAllowance SET used=used+1 WHERE id=1").run();
+                lastClaim = b.scope.timeline;
+                break;
+              }
+            }
+          }
+        } else result = turns(db, scope).internal(request);
+        checkpoint(db, scope, head());
         db.exec("COMMIT");
         return result;
       } catch (error) {
@@ -375,6 +663,8 @@ async function execute(request: Request | Internal): Promise<Outcome> {
       }
     }
     if (!sameScope(request.scope)) return { kind: "error", code: "denied" };
+    if (request.op === "timelines") return { kind: "timelines", items: catalog(db) };
+    if (request.op === "compare") return compare(db, scope, request.source);
     if (request.op === "experiments") return { kind: "experiments", view: overview(db, scope) };
     if (request.op === "export") {
       const saved = scriptState(db);

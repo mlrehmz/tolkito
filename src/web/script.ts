@@ -284,7 +284,9 @@ export function scriptControls(
           button.textContent =
             action === "refresh"
               ? "Offer against current revision"
-              : action.charAt(0).toUpperCase() + action.slice(1);
+              : action === "discuss"
+                ? `Discuss with ${proposal.author}`
+                : action.charAt(0).toUpperCase() + action.slice(1);
           button.dataset.scriptAction = action;
           button.dataset.proposal = proposal.id;
           button.onclick = () => {
@@ -320,7 +322,9 @@ export function scriptControls(
     }
     if (
       event.type === "resolve" ||
-      (event.type === "direction" && event.direction?.status === "Decided")
+      (event.type === "direction" &&
+        event.direction?.status === "Decided" &&
+        event.trigger !== "reserved")
     ) {
       decision = event.event;
       node("scriptDecision").textContent = `Direction agreed · write your first revision`;
@@ -348,10 +352,32 @@ export function scriptControls(
     if (event.script) {
       const wasDirty = dirty();
       const oldHead = head()?.id;
+      const withdrawal = event.type === "withdrawal" || event.trigger === "source withdrawn";
+      const affected =
+        withdrawal &&
+        view.history.some((previous) => {
+          const current = event.script?.history.find((revision) => revision.id === previous.id);
+          return !current || sections.some((key) => previous.lines[key] !== current.lines[key]);
+        });
       view = event.script;
+      if (affected) {
+        const latest = head();
+        clearExport();
+        for (const key of sections) {
+          fields[key].value = latest?.lines[key] ?? "";
+          baseline[key] = fields[key].value;
+        }
+        editBase = latest?.id ?? 0;
+        reason.value = "";
+        localAction = undefined;
+        busy = false;
+        notice.textContent = wasDirty
+          ? "A source was withdrawn. Local script changes were discarded to remove its content."
+          : "A source was withdrawn. Affected script content was removed.";
+      }
       if (exportRevision !== undefined && !view.approved.includes(exportRevision)) clearExport();
       const latest = head();
-      if (latest && latest.id !== oldHead) {
+      if (!affected && latest && latest.id !== oldHead) {
         const own =
           localAction &&
           ((localAction.kind === "edit" &&

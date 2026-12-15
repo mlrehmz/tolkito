@@ -37,7 +37,8 @@ export function change(db: DatabaseSync, scope: Scope, action: Action, event: st
   if (action.kind === "observe") {
     const row = db
       .prepare(
-        `SELECT actor FROM events WHERE id=? AND type='completed' AND project=? AND timeline=? AND room=? AND thread=?`,
+        `SELECT actor FROM events WHERE id=? AND type='completed' AND project=? AND timeline=? AND room=? AND thread=?
+         AND json_extract(links,'$.trigger') IS NOT 'workspace status'`,
       )
       .get(action.source, scope.project, scope.timeline, scope.room, scope.thread);
     if (

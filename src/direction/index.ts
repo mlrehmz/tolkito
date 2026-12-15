@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { isRole } from "../agents/index.ts";
+import { isRole, type Role } from "../agents/index.ts";
 import { retained, shorts, validatePlan } from "./plan.ts";
+import { retainTeamWork, validateTeamPlan } from "./team-plan.ts";
 import type { DirectionAction, DirectionView } from "./types.ts";
 
 function text(value: unknown): value is string {
@@ -69,6 +70,7 @@ export function validAction(a: unknown): a is DirectionAction {
         a.plan !== undefined &&
         Buffer.byteLength(JSON.stringify(a.plan)) <= 12000
       );
+    case "team":
     case "propose":
     case "template":
       return fields(a, "kind");
@@ -85,6 +87,11 @@ export type Studio = {
   failures: number;
   done: Record<string, string>;
   approved?: string;
+  peerUsed?: boolean;
+  team?: boolean;
+  teamEvidence?: Record<string, { response: string; question: string }>;
+  teamSessions?: Partial<Record<Role, { session: string; work: Record<string, string> }>>;
+  peerEvidence?: { stage: string; response: string; question: string };
 
   issue?: string;
   repair?: string;
@@ -119,7 +126,16 @@ export function apply(current: Studio | undefined, action: DirectionAction): Stu
 
   if (!current) return;
   const v = current.view;
-  if (action.kind === "propose" && v.pending?.gate === "brief" && v.used < v.limit) {
+  if (
+    (action.kind === "propose" || action.kind === "team") &&
+    v.pending?.gate === "brief" &&
+    v.used < v.limit
+  ) {
+    if (v.pending.label === "Review team plan") return;
+    if (action.kind === "team") {
+      if (v.limit - v.used < 7) return;
+      current.team = true;
+    } else delete current.team;
     waitFor(
       current,
       "planner",
@@ -190,7 +206,13 @@ export function apply(current: Studio | undefined, action: DirectionAction): Stu
     delete v.offers;
     delete current.subscriptions;
     delete current.repair;
-    const plan = action.kind === "template" ? shorts() : validatePlan(action.plan);
+    if (action.kind === "template") delete current.team;
+    const plan =
+      action.kind === "template"
+        ? shorts()
+        : current.team
+          ? validateTeamPlan(action.plan, v.limit - v.used, v.plan, current.done)
+          : validatePlan(action.plan);
     delete v.pending;
     delete current.approved;
 
@@ -203,17 +225,29 @@ export function apply(current: Studio | undefined, action: DirectionAction): Stu
           : " · Repairs left " + (3 - current.failures));
     } else {
       const ids = Object.keys(current.done);
-      if (ids.length)
+      if (current.team) {
+        current.done = retainTeamWork(v.plan, plan, current.done);
+        if (current.teamEvidence)
+          current.teamEvidence = Object.fromEntries(
+            Object.entries(current.teamEvidence).filter(([id]) => current.done[id]),
+          );
+        for (const session of Object.values(current.teamSessions ?? {}))
+          if (session)
+            session.work = Object.fromEntries(
+              Object.entries(session.work).filter(([id]) => current.done[id]),
+            );
+      } else if (ids.length) {
         current.done = Object.fromEntries(
           retained(v.plan, plan, ids).map((id) => [id, current.done[id] as string]),
         );
+      }
       current.failures = 0;
       v.plan = plan;
       v.revision++;
       waitFor(
         current,
         "brief",
-        "Confirm brief",
+        current.team ? "Review team plan" : "Confirm brief",
         JSON.stringify({ brief: v.brief, plan, limit: v.limit }),
       );
     }

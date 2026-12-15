@@ -341,3 +341,133 @@ html body [hidden],
 #models[popover]::backdrop {
   background: transparent;
 }
+
+.timeline-trigger {
+  anchor-name: --timeline-trigger;
+  display: inline-flex;
+  min-width: 0;
+  min-height: 26px;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  padding: 2px 9px;
+  font-size: 12px;
+}
+#timelineName {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.timeline-chevron {
+  inline-size: 6px;
+  block-size: 6px;
+  flex: none;
+  rotate: 45deg;
+  margin-block-start: -3px;
+  border-inline-end: 1px solid currentColor;
+  border-block-end: 1px solid currentColor;
+}
+.timeline-menu {
+  position: fixed;
+  inset: 42px auto auto 8px;
+  position-anchor: --timeline-trigger;
+  inset-block-start: anchor(bottom, 38px);
+  inset-inline-start: clamp(8px, anchor(start, 8px), calc(100vw - 368px));
+  margin: 5px 0 0;
+  inline-size: min(360px, calc(100vw - 16px));
+  max-block-size: min(560px, calc(100dvh - 64px));
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.12);
+}
+.timeline-heading,
+.timeline-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#timelineMenu.timeline-menu .timeline-heading > button {
+  color: var(--muted);
+}
+#timelineItems {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+.timeline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding: 5px 0;
+}
+.timeline-row > :first-child {
+  flex: 1 1 110px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.timeline-row > [aria-current="true"] {
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.timeline-row small {
+  flex-basis: 100%;
+  padding-inline: 12px;
+}
+#timelineNotice:not(:empty) {
+  margin-block: 8px;
+}
+#forkTimeline {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+#forkTimeline[hidden] {
+  display: none;
+}
+#forkTimeline .timeline-actions {
+  justify-content: flex-end;
+}
+@media (max-width: 460px) {
+  .appbar:has(.timeline-trigger:not([hidden])) #sessionTitle {
+    max-inline-size: 22vw;
+  }
+}
+.timeline-review {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 8px;
+}
+#timelineMenu .timeline-review form {
+  display: grid;
+  gap: 8px;
+}
+.timeline-review fieldset {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+#timelineMenu.timeline-menu .timeline-review fieldset p {
+  white-space: pre-wrap;
+}
+#timelineMenu.timeline-menu .timeline-review label {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+#timelineMenu .timeline-review input:not([type="checkbox"]) {
+  inline-size: 100%;
+}
+
+#timelineMenu #forkTimeline label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}

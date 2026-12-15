@@ -279,11 +279,11 @@ const { chromium } = require("playwright-core");
       discussionCalls,
     );
     assert.match(calls.at(-1), /Discuss the hook proposal[\s\S]*from Writer, based on revision 4/);
-    assert.equal((await events()).findLast((event) => event.type === "completed").role, "Editor");
+    assert.equal((await events()).findLast((event) => event.type === "completed").role, "Writer");
     await proposal(hookProposal.id).locator("summary").focus();
     await page.keyboard.press("Enter");
     assert.equal(await proposal(hookProposal.id).locator("details").getAttribute("open"), "");
-    await page.locator("#scriptReason").fill("Retain the creator's hook after Editor discussion");
+    await page.locator("#scriptReason").fill("Retain the creator's hook after Writer discussion");
     await proposal(hookProposal.id).locator('[data-script-action="reject"]').click();
     await page.waitForFunction(
       (id) =>

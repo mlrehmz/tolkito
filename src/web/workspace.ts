@@ -1,8 +1,13 @@
-import type { FeedEvent } from "../studio/contracts.js";
+import type { FeedEvent, Role } from "../studio/contracts.js";
 import { agents, mentionedRoles } from "./mentions.js";
 
 /** Intent navigation only. Task modules and the service retain every command boundary. */
-export function workspaceControls(resetMentions: () => void, carryToShared: () => boolean) {
+export function workspaceControls(
+  resetMentions: () => void,
+  carryToShared: () => boolean,
+  replyRole: () => Role | undefined,
+  recentRole: () => Role | undefined,
+) {
   function node<T extends HTMLElement = HTMLElement>(id: string) {
     const found = document.getElementById(id);
     if (!found) throw Error(`Missing workspace element: ${id}`);
@@ -70,18 +75,21 @@ export function workspaceControls(resetMentions: () => void, carryToShared: () =
     node("briefIntent").focus();
   }
   function recipient() {
+    const role = replyRole();
     input.placeholder =
       modes.value === "post"
         ? "Save a note…"
-        : `Message ${mentionedRoles(input.value).join(", ") || picker.value || "Writer"}…`;
+        : role
+          ? `Reply to ${role}…`
+          : `Message ${mentionedRoles(input.value).join(", ") || picker.value || recentRole() || "Writer"}…`;
     sizeComposer();
     const explicit = mentionedRoles(input.value);
     node("recipientLabel").textContent =
       modes.value === "post"
         ? "Local note · no agent reply"
-        : explicit.length
-          ? `To ${[...new Set(explicit)].join(", ")}`
-          : `To ${picker.value || "Writer"}`;
+        : role
+          ? `Replying to ${role}`
+          : `To ${explicit.join(", ") || picker.value || recentRole() || "Writer"}`;
     for (const button of node("agents").querySelectorAll<HTMLButtonElement>("[data-agent]"))
       button.setAttribute(
         "aria-pressed",
@@ -136,6 +144,12 @@ export function workspaceControls(resetMentions: () => void, carryToShared: () =
     description.append(h, text);
     node("agentDescriptions").append(description);
   }
+  document.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    for (const menu of document.querySelectorAll<HTMLDetailsElement>(".panel-menu[open]")) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+  });
   for (const name of context) {
     document.addEventListener("click", (event) => {
       if (
@@ -217,6 +231,7 @@ export function workspaceControls(resetMentions: () => void, carryToShared: () =
   modes.addEventListener("change", recipient);
   recipient();
   return {
+    openBrief,
     recipient,
     enableNavigation() {
       for (const button of document.querySelectorAll<HTMLButtonElement>(

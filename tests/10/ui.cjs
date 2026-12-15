@@ -87,17 +87,17 @@ const { chromium } = require("playwright-core");
     const view = await modal.innerText();
     assert.doesNotMatch(view, /A vivid scene|Writer|Variant was|baseline/i);
     const variant = view.includes("A\nOutput 3") ? "A" : "B";
-    for (const label of [
-      "Overall choice",
-      "Originality",
-      "Coherence",
-      "Brief adherence",
-      "Personal preference",
-    ])
+    for (const label of ["Overall choice", "Coherence", "Brief adherence", "Personal preference"])
       await modal.getByLabel(label, { exact: true }).selectOption(variant);
+    await modal
+      .getByLabel("Originality", { exact: true })
+      .selectOption(variant === "A" ? "B" : "A");
     await modal.getByRole("button", { name: "Record judgment" }).click();
     await modal.getByText("Hypothesis", { exact: false }).waitFor();
-    await modal.getByLabel("Promote reviewed version reason").fill("Use the more grounded scene");
+    await modal.getByText(/Baseline-favoring or Neither dimensions: Case 1: Originality/).waitFor();
+    await modal
+      .getByLabel("Promote reviewed version reason")
+      .fill("Use the more grounded scene; retain the baseline's originality advantage.");
     await modal.getByRole("button", { name: "Promote reviewed version", exact: true }).click();
     await modal.getByText("This evidence cannot authorize promotion.").waitFor();
     await modal.getByRole("button", { name: "Close evaluation" }).click();

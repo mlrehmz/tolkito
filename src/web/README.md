@@ -90,3 +90,11 @@ Desktop and terminal sessions dispatch automatically after Send or an accepted w
 The build bundles the room and standalone mentions entry points with esbuild. The Markdown lexer runs locally. The renderer in `reply.ts` constructs allowlisted DOM nodes and leaves HTML, links and images inert. Only new feed batches enter the word display queue. Storage, cancellation and feed cursor advancement remain independent of presentation. History and reduced-motion views bypass word pacing.
 
 `message-actions.ts` copies the source Markdown per attempt. Editing a creator message sends a separate revision to the original recipients. Editing a note posts a new local note. Neither path rewrites the event log or consumes a separate unsent composer draft.
+
+## Creative timelines
+
+`timelines.ts` lists and switches scoped branches, forks at a committed cursor, and
+presents section comparisons for explicit creator approval. The service verifies
+both heads and authorization at merge time. Unsaved message, brief, script and
+fork drafts prompt before switching. A fork receipt belongs to the child and does
+not advance the parent room head.

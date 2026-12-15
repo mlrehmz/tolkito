@@ -172,3 +172,59 @@ test("06.2 a plan cannot put a NUL in an inference prompt", () => {
   writer.deliverable = "Line\0break";
   assert.equal(typeof validatePlan(plan), "string");
 });
+
+test("06.2 team plans reject unapproved tools, cyclic references and unreserved peer calls", async () => {
+  const { validateTeamPlan } = await import("../../src/direction/team-plan.ts");
+  const plan = [
+    {
+      id: "w",
+      owner: "Writer",
+      deliverable: "Pitch",
+      criteria: "One pitch",
+      needs: [],
+      tools: [],
+      limit: 1,
+    },
+    {
+      id: "c",
+      owner: "Critic",
+      deliverable: "Risk",
+      criteria: "One risk",
+      needs: [],
+      tools: [],
+      limit: 1,
+    },
+    {
+      id: "e",
+      owner: "Editor",
+      deliverable: "Edit",
+      criteria: "Keep the brief",
+      needs: ["w", "c"],
+      tools: [],
+      limit: 1,
+      consult: ["Critic", "Interviewer"],
+    },
+    {
+      id: "d",
+      owner: "Director",
+      deliverable: "Decision",
+      criteria: "Include the result",
+      needs: ["e"],
+      tools: [],
+      limit: 1,
+    },
+  ];
+  assert.deepEqual(validateTeamPlan(plan, 6), plan);
+  assert.match(String(validateTeamPlan(plan, 5)), /remaining allowance/);
+  for (const patch of [{ tools: ["shell"] }, { needs: ["d"] }, { consult: ["Editor"] }]) {
+    const invalid = plan.map((step) => (step.id === "e" ? { ...step, ...patch } : step));
+    assert.match(String(validateTeamPlan(invalid, 6)), /invalid role, dependency, tool or scope/);
+  }
+  assert.deepEqual(
+    validateTeamPlan(plan, 4, validateTeamPlan(plan, 6) as ReturnType<typeof shorts>, {
+      w: "event-w",
+      c: "event-c",
+    }),
+    plan,
+  );
+});

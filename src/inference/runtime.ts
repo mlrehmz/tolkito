@@ -31,6 +31,8 @@ export type InferenceView = {
     freeOnly: boolean;
     requestLimit: number;
     used: number;
+    confirmedTokens: number;
+    unknownRequests: number;
     pending?: { attempt: string; model: string };
   };
   error?: string;
@@ -196,7 +198,11 @@ export function openInference(dir: string, options: RuntimeOptions): InferenceRu
     return undefined;
   }
   function usage() {
-    const count = db.prepare("SELECT count(*) AS used FROM requests").get();
+    const count = db
+      .prepare(
+        "SELECT count(*) AS used, coalesce(sum(tokens), 0) AS confirmed, count(*) - count(tokens) AS unknown FROM requests",
+      )
+      .get();
     const pending = db
       .prepare("SELECT attempt, model FROM requests WHERE tokens IS NULL LIMIT 1")
       .get();
@@ -211,6 +217,8 @@ export function openInference(dir: string, options: RuntimeOptions): InferenceRu
       freeOnly,
       requestLimit,
       used: Number(count?.used ?? 0),
+      confirmedTokens: Number(count?.confirmed ?? 0),
+      unknownRequests: Number(count?.unknown ?? 0),
       ...(pending
         ? { pending: { attempt: String(pending.attempt), model: String(pending.model) } }
         : {}),
@@ -248,6 +256,7 @@ export function openInference(dir: string, options: RuntimeOptions): InferenceRu
     return {
       model: transport.model,
       supervised: true,
+      ...(transport.peerTools ? { peerTools: true as const } : {}),
       async *stream(input) {
         const { brief, text, attempt, signal } = input;
         if (signal.aborted) throw new NotDispatchedError("Transfer cancelled before dispatch");
@@ -255,8 +264,12 @@ export function openInference(dir: string, options: RuntimeOptions): InferenceRu
         dispatching = true;
         let transportStarted = false;
         try {
-          const maximum = Buffer.byteLength(brief) + Buffer.byteLength(text) + 1024;
-          if (maximum > 33792 || !/^[A-Za-z0-9_-]{1,128}$/.test(attempt))
+          const maxOutput = input.maxOutput ?? 512;
+          if (maxOutput !== 512 && maxOutput !== 1024)
+            throw Error("Shorten the prompt before sending");
+          const promptBytes = Buffer.byteLength(brief) + Buffer.byteLength(text);
+          const maximum = promptBytes + 512 + maxOutput;
+          if (promptBytes > 32768 || !/^[A-Za-z0-9_-]{1,128}$/.test(attempt))
             throw Error("Shorten the prompt before sending");
           const status = usage();
           if (status.pending)
@@ -272,7 +285,8 @@ export function openInference(dir: string, options: RuntimeOptions): InferenceRu
             model: transport.model,
             brief,
             text,
-            maxOutput: 512,
+            maxOutput,
+            ...(input.peerTool ? { consultPeer: input.peerTool } : {}),
           }).replace(
             /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,
             (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
@@ -293,7 +307,7 @@ export function openInference(dir: string, options: RuntimeOptions): InferenceRu
               if (!Number.isSafeInteger(part.tokens) || part.tokens < 1 || part.tokens > maximum)
                 throw Error("Provider usage could not be confirmed");
               db.prepare("UPDATE requests SET tokens=? WHERE attempt=?").run(part.tokens, attempt);
-              if (!visible)
+              if (!visible && !part.peerAction && !part.truncated)
                 throw Error("No visible reply. Check provider usage and revise the prompt");
               db.prepare("INSERT OR IGNORE INTO model_success VALUES(?,?)").run(
                 active.provider,

@@ -28,6 +28,7 @@ export function directionControls(
     notice = node("directionNotice");
   let state: DirectionView | undefined;
   let enabled = false;
+  let teamTools = false;
   let dirty = false;
   const descriptions = {
     collaborative: "Confirm the brief, direction and major decisions.",
@@ -64,7 +65,15 @@ export function directionControls(
       button.disabled = !enabled || !state?.canInvite;
     node<HTMLButtonElement>("raiseIssue").disabled =
       !enabled || state?.pending?.gate !== "objection";
-    node<HTMLButtonElement>("proposePlan").hidden = state?.pending?.gate !== "brief";
+    const templatePlanner = node<HTMLButtonElement>("proposePlan");
+    templatePlanner.hidden =
+      state?.pending?.gate !== "brief" || state.pending.label === "Review team plan";
+    templatePlanner.textContent = teamTools ? "Adapt Shorts template" : "Ask Director for plan";
+    node<HTMLButtonElement>("teamPlan").hidden =
+      !teamTools ||
+      state?.pending?.gate !== "brief" ||
+      state.pending.label === "Review team plan" ||
+      state.limit - state.used < 7;
     node<HTMLButtonElement>("finishDirection").disabled = !enabled || !state;
   }
   async function act(action: DirectionAction) {
@@ -148,6 +157,9 @@ export function directionControls(
     }
   }
   node("proposePlan").onclick = proposePlan;
+  node("teamPlan").onclick = () => {
+    if (state?.pending?.gate === "brief") void act({ kind: "team" });
+  };
   node("invitationTrigger").onchange = stageChoices;
   briefForm.oninput = () => {
     dirty = true;
@@ -247,15 +259,17 @@ export function directionControls(
       plan.replaceChildren();
       for (const step of next.plan) {
         const item = document.createElement("li");
-        item.textContent = `${step.owner}: ${step.deliverable} · ${step.criteria} · limit ${step.limit}${step.needs.length ? ` · after ${step.needs.join(", ")}` : ""}`;
+        item.textContent = `${step.owner}: ${step.deliverable} · ${step.criteria}${step.consult ? ` · consult ${step.consult}` : ""} · limit ${step.limit}${step.needs.length ? ` · after ${step.needs.join(", ")}` : ""}`;
         plan.append(item);
       }
       stageChoices();
       renderOffers();
       availability();
     },
-    available(value: boolean): void {
+    dirty: () => dirty,
+    available(value: boolean, toolSupport = false): void {
       enabled = value;
+      teamTools = toolSupport;
       availability();
     },
     reset(): void {

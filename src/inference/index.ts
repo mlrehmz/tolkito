@@ -1,4 +1,6 @@
+import type { Role } from "../agents/index.ts";
 import { visibleContent } from "./visible.ts";
+export type PeerAction = { role: Role; question: string };
 /** The adapter proves this attempt never entered its external transport. */
 export class NotDispatchedError extends Error {
   override name = "NotDispatchedError";
@@ -7,14 +9,18 @@ export class NotDispatchedError extends Error {
 export type Provider = {
   local?: boolean;
   supervised?: true;
+  peerTools?: true;
   model: string;
   stream(input: {
     brief: string;
     text: string;
     attempt: string;
     signal: AbortSignal;
+    maxOutput?: 1024;
+    peerTool?: { roles: Role[]; required?: true };
   }): AsyncIterable<
-    { type: "delta"; text: string; sequence: number } | { type: "done"; tokens: number }
+    | { type: "delta"; text: string; sequence: number }
+    | { type: "done"; tokens: number; truncated?: boolean; peerAction?: PeerAction }
   >;
 };
 
@@ -81,7 +87,7 @@ export function localProvider(endpoint: string, model: string): Provider {
         let sequence = 0;
         let receivedBytes = 0;
         let tokens: number | undefined;
-        let finished = false;
+        let finished: string | undefined;
         try {
           for (;;) {
             input.signal.throwIfAborted();
@@ -111,7 +117,11 @@ export function localProvider(endpoint: string, model: string): Provider {
                 if (tokens === undefined || !finished) throw new Error("Provider outcome unknown");
                 const suffix = visible.finish();
                 if (suffix) yield { type: "delta", text: suffix, sequence: ++sequence };
-                yield { type: "done", tokens };
+                yield {
+                  type: "done",
+                  tokens,
+                  ...(finished === "length" ? { truncated: true } : {}),
+                };
                 return;
               }
               const value: unknown = JSON.parse(data);
@@ -133,7 +143,7 @@ export function localProvider(endpoint: string, model: string): Provider {
                     !["stop", "length"].includes(choice.finish_reason)
                   )
                     throw new Error("Provider outcome unknown");
-                  finished = true;
+                  finished = choice.finish_reason;
                 }
                 if (
                   choice.delta.content !== undefined &&

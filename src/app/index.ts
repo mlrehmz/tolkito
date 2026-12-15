@@ -91,6 +91,8 @@ export async function openApp(
         (!runner || provider?.local !== true)
       )
         return { kind: "error", code: "denied" };
+      if (request?.op === "direct" && request.action.kind === "team" && !provider?.peerTools)
+        return { kind: "error", code: "unavailable" };
       const startsWork =
         request &&
         (["send", "direct", "resume", "confirm", "resumeRoom", "memory"].includes(request.op) ||
@@ -105,11 +107,14 @@ export async function openApp(
           result = {
             ...result,
             writer: !!runner,
+            ...(runner && provider?.peerTools ? { peerTools: true as const } : {}),
             ...(provider?.supervised ? { trial: provider.model } : {}),
             ...(store.readOnly ? { readOnly: true as const } : {}),
           };
         }
         if (request && result.kind === "receipt") {
+          for (const task of result.stoppedTasks ?? []) runner?.stop(task, result.cursor);
+          for (const study of result.stoppedStudies ?? []) runner?.dispose(study);
           if (request.op === "evolve") {
             if (request.action.kind === "run") runner?.wake();
             if (request.action.kind === "dispose") runner?.dispose(request.action.id);

@@ -7,7 +7,7 @@ export type DirectionAction =
   | { kind: "mode"; mode: Mode }
   | { kind: "plan"; plan: unknown; reason: string }
   | { kind: "template" }
-  | { kind: "propose" }
+  | { kind: "propose" | "team" }
   | { kind: "subscribe"; role: Role; stage: string }
   | {
       kind: "respond";

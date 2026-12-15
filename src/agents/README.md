@@ -41,3 +41,7 @@ Layer 10 · See [evolution](../evolution/README.md) for isolated attempts, versi
 ## Team context
 
 The system brief names the five roles and their responsibilities. The claim step supplements pre-roster pins without rewriting historical events, identifies co-invitees and flags independent work. A quoted reply names the source author. Knowing the roster grants no access to another agent’s history, and does not dispatch extra turns.
+
+### Peer actions
+
+A provider that supports the consultation tool can return one typed request for a teammate. The scheduler passes it to the room as part of a completed attempt. Tool output does not grant authority. The room decides whether the active stage, role, current plan and remaining allowance permit it. An agent's saved contribution is attributed to its pinned session and remains addressable after a restart.
