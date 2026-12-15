@@ -468,10 +468,14 @@ test("11.5 withdrawing an active branch cancels its provider", async (t) => {
   assert.ok(aborted);
 });
 test("11.1 first timeline upgrade preserves a closed preupgrade image", async (t) => {
-  const { DatabaseSync } = await import("node:sqlite");
-  const { readdir } = await import("node:fs/promises");
+  const { chmod, copyFile, mkdir, readdir } = await import("node:fs/promises");
   const dir = await mkdtemp(join(tmpdir(), "upgrade-"));
-  let app = await openApp(dir);
+  let app: Awaited<ReturnType<typeof openApp>> | null = null;
+  t.after(async () => {
+    if (app) await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  app = await openApp(dir);
   const root = await app.execute({ op: "open" });
   assert.equal(root.kind, "room");
   await app.execute({
@@ -482,35 +486,40 @@ test("11.1 first timeline upgrade preserves a closed preupgrade image", async (t
     text: "legacy note",
   });
   await app.close();
-  const fixture = new DatabaseSync(join(dir, "room.sqlite"));
+  app = null;
+  const fixture = new (await import("node:sqlite")).DatabaseSync(join(dir, "room.sqlite"));
   fixture.exec(
     "DROP TABLE branches; DROP TABLE branchData; DROP TABLE forkState; DROP TABLE projectAllowance; DELETE FROM metadata WHERE key IN ('timelineSchema','timelineUpgradeBackup')",
   );
   fixture.close();
   app = await openApp(dir);
-  t.after(async () => {
-    await app.close();
-    await rm(dir, { recursive: true, force: true });
-  });
   const files = await readdir(dir);
   const image = files.find((n) => n.startsWith("pre-timelines-") && n.endsWith(".sqlite"));
   assert.ok(image);
-  const db = new DatabaseSync(join(dir, image), { readOnly: true });
+  const recoveryDir = join(dir, "recovery");
+  await mkdir(recoveryDir, { mode: 0o700 });
+  const recoveryFile = join(recoveryDir, "room.sqlite");
+  await copyFile(join(dir, image), recoveryFile);
+  await chmod(recoveryFile, 0o600);
+  const recovery = await openApp(recoveryDir);
   try {
-    assert.equal(
-      db.prepare("SELECT payload FROM events WHERE type='message'").get()?.payload,
-      "legacy note",
-    );
-    assert.equal(
-      db.prepare("SELECT name FROM sqlite_master WHERE name='branches'").get(),
-      undefined,
-    );
-    assert.equal(
-      db.prepare("SELECT value FROM metadata WHERE key='restoreSource'").get()?.value,
-      dir,
+    const restored = await recovery.execute({ op: "open" });
+    assert.equal(restored.kind, "room");
+    const feed = await recovery.execute({ op: "feed", scope: root.scope, after: 0 });
+    assert.equal(feed.kind, "feed");
+    assert.match(JSON.stringify(feed.events), /legacy note/);
+    assert.deepEqual(
+      await recovery.execute({
+        op: "post",
+        id: "forbidden",
+        scope: root.scope,
+        expected: 1,
+        text: "edit",
+      }),
+      { kind: "error", code: "denied" },
     );
   } finally {
-    db.close();
+    await recovery.close();
   }
 });
 test("11.2 queued branches make fair progress through one shared slot", async (t) => {

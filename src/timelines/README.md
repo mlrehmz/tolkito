@@ -18,7 +18,7 @@ Persist parent pointers and committed fork cutoffs instead of copying history. I
 
 ## Verification
 
-Cases 11.1–11.5 use public application reads, commands, event feeds, search, session and inspector projections. First red: fork before a later correction and verify the exact visible prefix and inherited state. Include nested cutoffs, sibling markers, revoked sources, stale heads, contradictory edits, duplicate acceptance, restart and exact export. `npm run test:layer -- 11` is pending until the cases are complete; then run `npm test`, `npm run check`, `npm run build`, `npm run test:ui` and `npm run privacy` at the gate.
+Cases 11.1–11.5 use public application reads, commands, event feeds, search, session and inspector projections. Cover nested cutoffs, sibling markers, revoked sources, stale heads, contradictory edits, duplicate acceptance, restart and exact export. Run `npm run test:layer -- 11`, then `npm test`, `npm run check`, `npm run build`, `npm run test:ui` and `npm run privacy` at the gate; record evidence in `spec/PROGRESS.md`.
 
 ## Change impact
 

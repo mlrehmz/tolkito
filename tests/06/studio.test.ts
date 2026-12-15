@@ -104,6 +104,38 @@ test("06.1 accepting the revised brief starts only the independent proposals", a
   assert.equal((await view(s)).pending?.label, "Choose direction");
   assert.equal(calls.length, 2);
 });
+test("06.3 independent proposals share creator instructions but exclude saved original notes", async (t) => {
+  const calls: string[] = [];
+  const s = await room(t, script(calls));
+  await s.issue({
+    op: "memory",
+    action: {
+      kind: "save",
+      id: "private-memory",
+      source: "original",
+      section: "all",
+      text: "PRIVATE_MEMORY_MARKER glacier blue",
+      links: [],
+    },
+  });
+  await s.issue({
+    op: "memory",
+    action: {
+      kind: "save",
+      id: "creator-direction",
+      source: "instruction",
+      section: "all",
+      text: "COMMON_DIRECTION_MARKER preserve the final line",
+      links: [],
+    },
+  });
+  await s.issue({ action: start });
+  await vote(s);
+  await s.until("completed", 2);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((input) => !input.includes("PRIVATE_MEMORY_MARKER")));
+  assert.ok(calls.every((input) => input.includes("COMMON_DIRECTION_MARKER")));
+});
 test("06.2 invalid plan plus two repairs stops until manual fallback", async (t) => {
   const s = await room(t);
   await s.issue({ action: start });

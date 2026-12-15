@@ -784,15 +784,21 @@ export function turns(db: DatabaseSync, scope: Scope) {
           : undefined;
       if (draft) text = scriptInput(text, draft);
       let evidence: Generation["evidence"];
-      if (memory.view.sources.length || draft) {
+      const contextSources =
+        t.stage && t.independent
+          ? memory.view.sources.filter(
+              (source) => source.kind === "instruction" || source.kind === "preference",
+            )
+          : memory.view.sources;
+      if (contextSources.length || draft) {
         try {
           checkTransfer(
-            memory.view.sources,
+            contextSources,
             !!req.local,
             !!(draft || quote?.text || t.stage || t.invitation),
           );
           const compiled = compileContext({
-            sources: memory.view.sources,
+            sources: contextSources,
             scope: JSON.stringify(scope),
             cutoff: memory.cursor,
             query: source.payload,
@@ -810,7 +816,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
           text = compiled.text;
           if (Buffer.byteLength(text) + Buffer.byteLength(brief) > 32768) throw Error("narrow");
           const { used, omitted, tokens, reasons } = compiled;
-          if (memory.view.sources.length)
+          if (contextSources.length)
             evidence = { used, omitted, tokens, ...(reasons ? { reasons } : {}) };
         } catch (error) {
           t.state = "blocked";

@@ -14,11 +14,11 @@ Use the existing Node test runner, disposable profiles, scripted provider and [s
 
 ## State and privacy
 
-Each case owns and removes its synthetic profile. Keep blind holdouts, creator data, credentials, raw logs and generated artifacts outside tracked fixtures. Current access restrictions must be asserted on historical branches and after restart.
+Each case registers cleanup immediately after creating its synthetic profile, including when startup or setup fails. Keep blind holdouts, creator data, credentials, raw logs and generated artifacts outside tracked fixtures. Current access restrictions must be asserted on historical branches and after restart.
 
 ## Verification
 
-First red is 11.1: fork at a committed cursor before a later correction and verify the inherited prefix, brief, script, agent pins and approved preferences. Then cover nested cutoffs, every sibling and later-event read path, shared-budget scheduling, stale merge review, conflicts, duplicate acceptance, restart, restore, privacy deletion and exact export. `npm run test:layer -- 11` is pending until runnable cases exist; the final gate also runs `npm test`, `npm run check`, `npm run build`, `npm run test:ui` and `npm run privacy`.
+Cover fork cutoffs, inherited brief/script/pins/preferences, nested ancestry, sibling and later-event isolation, shared-budget scheduling, stale merge review, conflicts, duplicate acceptance, restart, restore, privacy deletion and exact export. The final gate runs `npm run test:layer -- 11`, `npm test`, `npm run check`, `npm run build`, `npm run test:ui` and `npm run privacy`.
 
 ## Change impact
 

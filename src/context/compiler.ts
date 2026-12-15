@@ -169,7 +169,6 @@ export function compileContext(input: CompileInput): CompiledContext {
   expand();
   for (const source of ranked) enqueue(source, 0, "scoped lexical or requested source");
   expand();
-  candidates.sort((a, b) => Number(a.kind === "summary") - Number(b.kind === "summary"));
   for (const source of candidates) {
     if (included.has(source.id)) continue;
     const group = dependencyGroup(source, current, included);
@@ -208,7 +207,8 @@ function dependencyGroup(
   const visited = new Set<string>();
   function visit(item: Evidence): boolean {
     if (included.has(item.id) || group.has(item.id)) return true;
-    if (visited.has(item.id) || visited.size >= 128) return false;
+    if (visited.has(item.id)) return true;
+    if (visited.size >= 128) return false;
     visited.add(item.id);
     for (const id of Object.keys(item.dependencies)) {
       const dependency = current.get(id);

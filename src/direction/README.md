@@ -14,7 +14,7 @@ Pure planning uses role contracts. Integration tests use disposable profiles, sc
 
 ## State and privacy
 
-The room owns revision history and reservations across restarts. Independent speakers receive only the frozen brief. Never put project text in diagnostics.
+The room owns revision history and reservations across restarts. Independent speakers receive the frozen brief, role instructions and the same creator-authored instructions/preferences. Retrieved notes, examples and peer drafts stay excluded until a dependent stage is authorized. A memory edit invalidates stale work before another attempt. Never put project text in diagnostics.
 
 ## Verification
 

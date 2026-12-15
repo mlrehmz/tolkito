@@ -37,6 +37,9 @@ FTS5 search. Query normalization handles case, diacritics and selected Arabic
 clitics. This is lexical retrieval and does not translate between languages.
 Explicit source anchors take priority over lexical matches. Dependent optional
 claims are packed with their current supporting originals or omitted together.
+Anchor closures are considered before lexical hits, even when an anchor is a
+summary. A bounded causal cycle is one closed evidence group and can be included
+when its current revisions and complete support fit the remaining budget.
 
 When the creator enables follow-up memory, short recognized requests can quote
 the preceding completed response from the same role and thread and reuse its
