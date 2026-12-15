@@ -16,11 +16,19 @@ function decided(db: DatabaseSync, scope: Scope, decision: string) {
     .get(scope.project, scope.timeline, scope.room, scope.thread);
   if (current?.status !== "Decided") return false;
   if (current.id === decision) return true;
+  // Reservation snapshots copy the decision but do not replace its authority.
+  const settled = db
+    .prepare(`SELECT id,cursor FROM events
+ WHERE type='direction' AND project=? AND timeline=? AND room=? AND thread=?
+ AND json_extract(links,'$.trigger') IS NOT 'reserved' ORDER BY cursor DESC LIMIT 1`)
+    .get(scope.project, scope.timeline, scope.room, scope.thread);
+  if (!settled) return false;
+  if (settled.id === decision) return true;
   const previous = db
     .prepare(
       "SELECT id,type FROM events WHERE cursor<? AND type IN ('direction','resolve') ORDER BY cursor DESC LIMIT 1",
     )
-    .get(Number(current.cursor));
+    .get(Number(settled.cursor));
   return previous?.type === "resolve" && previous.id === decision;
 }
 export function saveScript(

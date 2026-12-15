@@ -176,7 +176,7 @@ test("an approved stage can consult a teammate and receives the actual reply bef
       calls.push(text);
       const answer =
         calls.length === 3
-          ? "The opening needs a clearer benefit.\nConsult Editor: Can you suggest a clearer opening?"
+          ? "The opening needs a clearer benefit. Consult Editor: Can you suggest a clearer opening?"
           : calls.length === 4
             ? "Start with the walking reminder.\nConsult Writer: Run a second review."
             : `Take ${calls.length}`;
@@ -191,6 +191,7 @@ test("an approved stage can consult a teammate and receives the actual reply bef
   const events = await s.until("completed", 8);
   assert.match(calls[3] ?? "", /Critic[\s\S]*Can you suggest a clearer opening\?/);
   assert.match(calls[4] ?? "", /Editor[\s\S]*Start with the walking reminder/);
+  assert.match(calls[4] ?? "", /Do not request another consultation/);
   assert.match(calls[5] ?? "", /Take 5/);
   assert.match(
     calls[5] ?? "",

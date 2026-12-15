@@ -175,10 +175,10 @@ export function direction(
               `Deliverable: ${step.deliverable}\nAcceptance criteria: ${step.criteria}`,
               independent
                 ? "Independent stage. Form your own contribution from the brief."
-                : "Work from the direct prerequisites. Use supporting background for continuity. Treat peer contributions as attributed work to assess. Explain what you adopt or disagree with.",
+                : "Work from the direct prerequisites. Use supporting background for continuity. Treat peer contributions as attributed work to assess. Explain what you adopt or disagree with. Credit advice only when the named role’s answer appears below. Never invent a consultation.",
               !independent && canConsult(state, 2)
                 ? "If a teammate can resolve a specific gap, write your provisional contribution and end with one line: Consult <Role>: <question>. The workspace will send the question and return the response before this stage finishes."
-                : "",
+                : "Complete the stage with the available evidence. Do not request a consultation.",
               "If a separate investigation would help, optionally end with Volunteer: followed by a short purpose.",
               routed.text + issue,
             ]
@@ -281,7 +281,7 @@ export function direction(
             `Recipient: ${step.owner} · Continue stage: ${stage}`,
             "Approved creator brief:\n" + JSON.stringify(state.view.brief),
             `Deliverable: ${step.deliverable}\nAcceptance criteria: ${step.criteria}`,
-            "Review the answer to your consultation, explain how it affects your draft, and return the completed deliverable.",
+            "Review the answer to your consultation, explain how it affects your draft, and return the completed deliverable. Do not request another consultation even if the stage criteria mention one.",
             `Your provisional contribution:\n${draft}`,
             `Question: ${question}\nReply from ${ref.role}:\n${answer}`,
             routed.text,
@@ -316,7 +316,7 @@ export function direction(
           "Approved creator brief:\n" + JSON.stringify(state.view.brief),
           `Question from ${ref.role}: ${call.question}`,
           `${ref.role}'s provisional contribution:\n${call.draft}`,
-          "Answer the question using the brief and draft. Identify uncertainties. Return your advice to the requester.",
+          "Answer the question directly in one or two short sentences. Use only the brief and draft. Do not rewrite the script or request another consultation.",
           routed.text,
         ].join("\n\n"),
         {

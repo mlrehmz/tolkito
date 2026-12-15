@@ -322,7 +322,9 @@ export function scriptControls(
     }
     if (
       event.type === "resolve" ||
-      (event.type === "direction" && event.direction?.status === "Decided")
+      (event.type === "direction" &&
+        event.direction?.status === "Decided" &&
+        event.trigger !== "reserved")
     ) {
       decision = event.event;
       node("scriptDecision").textContent = `Direction agreed · write your first revision`;

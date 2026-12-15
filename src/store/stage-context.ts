@@ -38,14 +38,14 @@ export function stageContext(
   return { sources, text: blocks.join("\n\n") };
 }
 
-/** Only a single bounded final-line request is executable in a stage that offers consultation. */
+/** Recognize one bounded consultation after a line break or a completed sentence. */
 export function consultation(answer: string, owner: Step["owner"]) {
-  const line = answer.match(/\nConsult ([A-Za-z]+): ([^\r\n]+)$/u);
+  const line = answer.match(/(?:\n|(?<=[.!?])[ \t]+)Consult ([A-Za-z]+): ([^\r\n]+)$/u);
   const role = line?.[1];
   const question = line?.[2]?.trim();
   if (!line || !isRole(role) || role === owner || !question || Buffer.byteLength(question) > 512)
     return null;
   const draft = answer.slice(0, line.index).trimEnd();
-  if (!draft.trim() || /^Consult /m.test(draft)) return null;
+  if (!draft.trim() || /^Consult |(?<=[.!?])[ \t]+Consult /m.test(draft)) return null;
   return { role, question, draft };
 }
