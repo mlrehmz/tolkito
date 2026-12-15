@@ -634,3 +634,104 @@ test("acknowledging another role does not replay the Director's status", async (
   await s.until("completed", 2);
   assert.equal(calls.length, 1);
 });
+
+test("06.2 Director selects a team graph and the app routes a typed peer request and its evidence", async (t) => {
+  const calls: string[] = [];
+  const graph = [
+    {
+      id: "intent",
+      owner: "Interviewer",
+      needs: [],
+      deliverable: "Clarify audience",
+      criteria: "Keep one audience",
+    },
+    {
+      id: "pitch",
+      owner: "Writer",
+      needs: [],
+      deliverable: "Draft an idea",
+      criteria: "Independent concept",
+    },
+    {
+      id: "audit",
+      owner: "Critic",
+      needs: [],
+      deliverable: "Identify a risk",
+      criteria: "Independent assessment",
+    },
+    {
+      id: "review",
+      owner: "Critic",
+      needs: ["pitch", "audit"],
+      deliverable: "Review the pitch",
+      criteria: "Offer one remedy",
+      consult: ["Editor", "Interviewer"],
+    },
+    {
+      id: "script",
+      owner: "Writer",
+      needs: ["intent", "review"],
+      deliverable: "Revise the script",
+      criteria: "Use the approved brief",
+    },
+    {
+      id: "choice",
+      owner: "Director",
+      needs: ["script"],
+      deliverable: "Decide direction",
+      criteria: "Retain an open issue",
+    },
+  ];
+  const s = await room(t, {
+    model: "fixture",
+    peerTools: true,
+    async *stream({ text, peerTool }) {
+      calls.push(text);
+      if (peerTool?.required) {
+        assert.deepEqual(peerTool.roles, ["Editor", "Interviewer"]);
+        yield {
+          type: "done",
+          tokens: 8,
+          peerAction: { role: "Editor", question: "How do we show the remedy?" },
+        };
+        return;
+      }
+      const reply =
+        calls.length === 1
+          ? JSON.stringify(graph.map((step) => ({ ...step, tools: [], limit: 1 })))
+          : text.includes("Consultation from Critic")
+            ? "Show the lantern at the cut."
+            : text.includes("Continue stage: review")
+              ? "Use Editor’s proposed cut."
+              : "Contribution " + calls.length;
+      yield { type: "delta", text: reply, sequence: 1 };
+      yield { type: "done", tokens: 8 };
+    },
+  });
+  await s.issue({ action: start });
+  await s.issue({ action: { kind: "team" } });
+  await vote(s);
+  await s.until("completed");
+  assert.equal(
+    (await view(s)).pending?.label,
+    "Review team plan",
+    JSON.stringify({ state: await view(s), calls }),
+  );
+  assert.equal((await view(s)).plan[0]?.owner, "Interviewer");
+  await vote(s);
+  const events = await s.until("completed", 9);
+  assert.ok(
+    events.some(
+      (e) => e.trigger === "peer consultation" && e.peerFrom === "Critic" && e.role === "Editor",
+    ),
+  );
+  const editor = events.find((e) => e.type === "completed" && e.role === "Editor");
+  const writer = events.find((e) => e.generation?.trigger === "script");
+  assert.ok(editor && writer?.generation?.sources?.includes(editor.event));
+  assert.match(
+    calls.find((text) => text.includes("Stage: script")) ?? "",
+    /Editor · consultation[\s\S]*Show the lantern at the cut/,
+  );
+  assert.doesNotMatch(calls.find((text) => text.includes("Stage: audit")) ?? "", /Contribution 3/);
+  assert.equal((await view(s)).pending?.gate, "final");
+});

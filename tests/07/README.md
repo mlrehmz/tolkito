@@ -21,3 +21,5 @@ Run `npm run test:layer -- 07`, then `npm test`. Include stale summaries, foreig
 ## Change impact
 
 Recheck store invalidation, agent prompts, policy and web inspection.
+
+The collaboration repair will inspect the inputs of independent roots, a consulted teammate, the returning caller, and a downstream dependent. The approved brief, permitted peer evidence and exact source IDs must persist across those boundaries. Unrelated branches and hidden drafts remain excluded.

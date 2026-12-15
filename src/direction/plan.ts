@@ -8,6 +8,7 @@ export type Step = {
   needs: string[];
   tools: [];
   limit: 1;
+  consult?: Role | Role[];
 };
 
 /** A detached finite debate template; callers may omit the final optional critique. */

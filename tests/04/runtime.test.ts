@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { cloudTransport } from "../../src/inference/cloud.ts";
 import { openInference } from "../../src/inference/runtime.ts";
 
 const env = { GROQ_API_KEY: "fixture-secret", TOLKITO_FREE_ONLY: "1" };
@@ -281,6 +282,126 @@ test("04.4 status reports confirmed token totals and unresolved requests across 
   assert.equal(reopened.view().runtime.confirmedTokens, 24);
   assert.equal(reopened.view().runtime.unknownRequests, 0);
   reopened.close();
+});
+
+test("04.4 Groq peer tool transport is typed and accepted as a tool-only completion", async (t) => {
+  const dir = profile(t);
+  let payload: Record<string, unknown> | undefined;
+  const runtime = openInference(dir, {
+    env,
+    approve: async () => true,
+    fetch: async (_url, init) => {
+      payload = JSON.parse(String(init?.body));
+      const frames = [
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "consult_peer", arguments: '{"role":' },
+                  },
+                ],
+              },
+              finish_reason: null,
+            },
+          ],
+        },
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  { index: 0, function: { arguments: '"Critic","question":"Spot the risk"}' } },
+                ],
+              },
+              finish_reason: null,
+            },
+          ],
+        },
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+        { choices: [], usage: { total_tokens: 12 } },
+      ];
+      return new Response(
+        `${frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("")}data: [DONE]\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+  });
+  try {
+    await runtime.execute({ action: "select", provider: "groq", model: "openai/gpt-oss-20b" });
+    const provider = runtime.provider;
+    assert(provider);
+    assert.equal(provider.peerTools, true);
+    const parts = [];
+    for await (const part of provider.stream({
+      brief: "system",
+      text: "draft",
+      attempt: "peer-1",
+      signal: new AbortController().signal,
+      maxOutput: 1024,
+      peerTool: { roles: ["Critic", "Editor"], required: true },
+    }))
+      parts.push(part);
+    assert.deepEqual(payload?.tools, [
+      {
+        type: "function",
+        function: {
+          name: "consult_peer",
+          description: "Ask one available peer for advice on the current draft.",
+          parameters: {
+            type: "object",
+            additionalProperties: false,
+            required: ["role", "question"],
+            properties: {
+              role: { type: "string", enum: ["Critic", "Editor"] },
+              question: { type: "string", minLength: 1, maxLength: 512 },
+            },
+          },
+        },
+      },
+    ]);
+    assert.deepEqual(payload?.tool_choice, "required");
+    assert.equal(payload?.max_tokens, 1024);
+    assert.deepEqual(parts, [
+      {
+        type: "done",
+        tokens: 12,
+        peerAction: { role: "Critic", question: "Spot the risk" },
+      },
+    ]);
+  } finally {
+    runtime.close();
+  }
+});
+
+test("04.4 optional peer tool permits a normal visible completion", async () => {
+  const provider = cloudTransport(
+    "groq",
+    env,
+    undefined,
+    async () =>
+      new Response(
+        'data: {"choices":[{"delta":{"content":"Regular reply"},"finish_reason":null}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"total_tokens":12}}\n\ndata: [DONE]\n\n',
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+  );
+  const parts = [];
+  for await (const part of provider.stream({
+    brief: "system",
+    text: "draft",
+    attempt: "optional-peer",
+    signal: new AbortController().signal,
+    peerTool: { roles: ["Critic"] },
+  }))
+    parts.push(part);
+  assert.deepEqual(parts, [
+    { type: "delta", text: "Regular reply", sequence: 1 },
+    { type: "done", tokens: 12 },
+  ]);
 });
 
 test("04.4 unknown hosted usage survives restart and explicit resolution never refunds the allowance", async (t) => {
@@ -784,4 +905,32 @@ test("hosted output limits retain confirmed usage and mark partial responses", a
     tokens: 12,
     truncated: true,
   });
+});
+
+test("04.4 capped tool arguments preserve confirmed usage without delivering a peer action", async (t) => {
+  const runtime = openInference(profile(t), {
+    env,
+    initial: { provider: "groq", model: "openai/gpt-oss-20b" },
+    fetch: async () =>
+      new Response(
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_cap","type":"function","function":{"name":"consult_peer","arguments":"{"}}]},"finish_reason":null}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\ndata: {"choices":[],"usage":{"total_tokens":600}}\n\ndata: [DONE]\n\n',
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+  });
+  try {
+    assert.ok(runtime.provider);
+    const parts = [];
+    for await (const part of runtime.provider.stream({
+      brief: "system",
+      text: "draft",
+      attempt: "capped-peer",
+      signal: new AbortController().signal,
+      peerTool: { roles: ["Critic"], required: true },
+    }))
+      parts.push(part);
+    assert.deepEqual(parts, [{ type: "done", tokens: 600, truncated: true }]);
+    assert.equal(runtime.view().runtime.unknownRequests, 0);
+  } finally {
+    runtime.close();
+  }
 });

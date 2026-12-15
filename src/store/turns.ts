@@ -8,6 +8,7 @@ import { scriptInput } from "../context/script.ts";
 import { canInvite } from "../direction/index.ts";
 import type { Candidate, Pair } from "../evolution/types.ts";
 import { choose } from "../execution/priority.ts";
+import type { PeerAction } from "../inference/index.ts";
 import { checkTransfer } from "../policy/context.ts";
 import { requiresApproval } from "../policy/stages.ts";
 import type { FeedEvent, Generation, Request, Result, Scope } from "../studio/contracts.ts";
@@ -24,6 +25,8 @@ export type Task = {
   stage?: string;
   peerRequest?: { original: string; draft: string; question: string };
   peerReturn?: boolean;
+  consult?: BehaviorPin["role"][];
+  plannerOutput?: 1024;
   invitation?: string;
   expires?: number;
   sources?: string[];
@@ -43,9 +46,16 @@ export type Task = {
 export type Internal =
   | { op: "checkpoint"; id: string; result: { pairs: Pair[]; attempts: number } }
   | { op: "settle"; id: string; result: { pairs: Pair[]; attempts: number; reason?: string } }
-  | { op: "claim"; local?: boolean; model: string }
+  | { op: "claim"; local?: boolean; model: string; peerTools?: true }
   | { op: "publish"; attempt: string; sequence: number; text: string }
-  | { op: "finish"; attempt: string; tokens?: number; truncated?: true; notDispatched?: true };
+  | {
+      op: "finish";
+      attempt: string;
+      tokens?: number;
+      truncated?: true;
+      notDispatched?: true;
+      peerAction?: PeerAction;
+    };
 export type Outcome =
   | { kind: "checkpoint" }
   | { kind: "comparison"; study: Candidate }
@@ -54,6 +64,8 @@ export type Outcome =
   | {
       kind: "claim";
       identity?: { role: string; version: number };
+      peerTool?: { roles: BehaviorPin["role"][]; required?: true };
+      maxOutput?: 1024;
       expires?: number;
       cursor: number;
       attempt: string;
@@ -557,6 +569,11 @@ export function turns(db: DatabaseSync, scope: Scope) {
           append("stale", { task: target.id });
           return studio.advance(tasks, session, req.id, "resume");
         }
+        if (session.view.status === "Select a provider with team tools, then resume work.") {
+          session.view.status = "Active";
+          studio.save(session);
+          append("direction", { direction: session.view });
+        }
       }
       if (state !== "stale") delete target.afterStop;
     } else {
@@ -673,6 +690,20 @@ export function turns(db: DatabaseSync, scope: Scope) {
         streak,
       );
       if (!t) return idle;
+      if ((t.consult || t.plannerOutput) && !req.peerTools) {
+        t.state = "held";
+        save(tasks);
+        if (state) {
+          state.view.status = "Select a provider with team tools, then resume work.";
+          studio.save(state);
+          append("direction", { direction: state.view });
+        }
+        return append("held", {
+          task: t.id,
+          role: t.identity?.role ?? "Writer",
+          trigger: "team tools unavailable",
+        });
+      }
       const input = t.correction ?? t.message ?? t.id;
       const source = db.prepare("SELECT payload,cursor FROM events WHERE id=?").get(input);
       if (typeof source?.payload !== "string") throw new Error("Missing input");
@@ -834,7 +865,7 @@ export function turns(db: DatabaseSync, scope: Scope) {
             : `Selected ${role} by ${t.trigger ?? "default"}.`,
           behavior: identity.version,
           skills: 1,
-          maxTokens: 512,
+          maxTokens: t.plannerOutput ?? 512,
           scope,
           target,
         },
@@ -849,6 +880,8 @@ export function turns(db: DatabaseSync, scope: Scope) {
         task: t.id,
         brief,
         text,
+        ...(t.consult ? { peerTool: { roles: t.consult, required: true as const } } : {}),
+        ...(t.plannerOutput ? { maxOutput: t.plannerOutput } : {}),
       };
     }
     const t = tasks.find((t) => t.attempt === req.attempt);
@@ -913,7 +946,8 @@ export function turns(db: DatabaseSync, scope: Scope) {
         append("direction", { direction: session.view });
       }
     }
-    if (t.stage && t.state === "completed") return studio.complete(tasks, t, receipt.event, ref);
+    if (t.stage && t.state === "completed")
+      return studio.complete(tasks, t, receipt.event, ref, req.peerAction);
     return receipt;
   }
   function recover() {

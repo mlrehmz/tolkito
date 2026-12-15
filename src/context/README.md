@@ -47,3 +47,7 @@ File approvals are checked for selected reference sources and their derivatives
 before dispatch and during publication. An unrelated changed file does not
 invalidate an unrelated generation. Local-only lineage still blocks hosted
 transfer. Automated fixtures demonstrate these mechanisms, not creative quality.
+
+### Disclosing peer work
+
+A cooperative stage receives the approved brief, its current assignment, and committed direct prerequisites. A consultation receives the question and the work already disclosed to its caller. The caller's continuation receives the actual attributable answer. Other agents receive that answer only through a declared dependency on the caller's stage. An independent first pass receives the common brief without peer work. Source IDs remain in the generation inspector.

@@ -192,6 +192,7 @@ let memoryPending = 0;
 let scriptPending = 0;
 let trial = "";
 let writerAvailable = false;
+let teamToolsAvailable = false;
 const phases: Record<string, string> = {
   queued: "Queued",
   running: "Generating · committed text",
@@ -220,7 +221,7 @@ function controls() {
     connected && !saving && !pending,
     connected && !readOnly && !saving && !pending,
   );
-  studioDirection.available(!readOnly && connected && !saving && !pending);
+  studioDirection.available(!readOnly && connected && !saving && !pending, teamToolsAvailable);
   memory.available(!readOnly && connected && !saving && !pending && cursor >= memoryPending);
   const scriptReady = connected && !saving && !pending && cursor >= scriptPending;
   script.available(!readOnly && scriptReady, scriptReady);
@@ -858,6 +859,7 @@ async function connect(fresh: boolean) {
     if (capabilities.kind === "capabilities") {
       readOnly = !!capabilities.readOnly;
       writerAvailable = capabilities.writer;
+      teamToolsAvailable = capabilities.peerTools === true;
       trial = capabilities.trial ?? "";
       element("trialStatus").hidden = !trial;
       if (trial) {

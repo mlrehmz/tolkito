@@ -5,7 +5,7 @@ import type { replySource } from "./reply.ts";
 
 export function stageContext(
   state: Studio,
-  step: Pick<Step, "needs">,
+  step: Pick<Step, "needs" | "owner">,
   read: (id: string) => ReturnType<typeof replySource>,
 ) {
   const needed = new Set<string>();
@@ -24,9 +24,16 @@ export function stageContext(
     if (!event || !quote?.text.trim()) return null;
     const purpose = step.needs.includes(stage.id) ? "direct prerequisite" : "supporting background";
     sources.push(event);
-    blocks.push(`${quote.author} · ${stage.id} (${purpose})\n${quote.text}`);
-    const peer = state.peerEvidence;
-    if (peer?.stage === stage.id) {
+    const own = state.teamSessions?.[step.owner]?.work[stage.id] === event;
+    blocks.push(
+      `${quote.author} · ${stage.id} (${purpose}${own ? ", your committed work" : ""})\n${quote.text}`,
+    );
+    const peer = state.team
+      ? state.teamEvidence?.[stage.id]
+      : state.peerEvidence?.stage === stage.id
+        ? state.peerEvidence
+        : undefined;
+    if (peer) {
       const answer = read(peer.response);
       if (!answer?.text.trim()) return null;
       sources.push(peer.response);

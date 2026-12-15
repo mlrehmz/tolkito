@@ -1,4 +1,6 @@
+import type { Role } from "../agents/index.ts";
 import { visibleContent } from "./visible.ts";
+export type PeerAction = { role: Role; question: string };
 /** The adapter proves this attempt never entered its external transport. */
 export class NotDispatchedError extends Error {
   override name = "NotDispatchedError";
@@ -7,15 +9,18 @@ export class NotDispatchedError extends Error {
 export type Provider = {
   local?: boolean;
   supervised?: true;
+  peerTools?: true;
   model: string;
   stream(input: {
     brief: string;
     text: string;
     attempt: string;
     signal: AbortSignal;
+    maxOutput?: 1024;
+    peerTool?: { roles: Role[]; required?: true };
   }): AsyncIterable<
     | { type: "delta"; text: string; sequence: number }
-    | { type: "done"; tokens: number; truncated?: boolean }
+    | { type: "done"; tokens: number; truncated?: boolean; peerAction?: PeerAction }
   >;
 };
 

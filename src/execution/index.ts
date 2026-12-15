@@ -1,4 +1,4 @@
-import { NotDispatchedError, type Provider } from "../inference/index.ts";
+import { NotDispatchedError, type PeerAction, type Provider } from "../inference/index.ts";
 import type { Store } from "../store/index.ts";
 import type { Outcome } from "../store/turns.ts";
 import { compare } from "./experiment.ts";
@@ -48,6 +48,7 @@ export function scheduler(store: Store, provider: Provider) {
     }
     let tokens: number | undefined;
     let truncated = false;
+    let peerAction: PeerAction | undefined;
     let notDispatched = false;
     try {
       if (expired()) {
@@ -62,12 +63,15 @@ export function scheduler(store: Store, provider: Provider) {
         text,
         attempt,
         signal: controller.signal,
+        ...(claim.peerTool ? { peerTool: claim.peerTool } : {}),
+        ...(claim.maxOutput ? { maxOutput: claim.maxOutput } : {}),
       })) {
         if (closed) break;
         expired();
         if (part.type === "done") {
           tokens = part.tokens;
           truncated = !!part.truncated;
+          peerAction = part.peerAction;
           break;
         }
         if (controller.signal.aborted || part.sequence <= received) continue;
@@ -95,6 +99,7 @@ export function scheduler(store: Store, provider: Provider) {
       await store.internal({
         op: "finish",
         ...(truncated ? { truncated: true as const } : {}),
+        ...(!truncated && !controller.signal.aborted && peerAction ? { peerAction } : {}),
         attempt,
         ...(notDispatched ? { notDispatched: true as const } : {}),
         ...(tokens === undefined || (!saved && !controller.signal.aborted) ? {} : { tokens }),
@@ -111,6 +116,7 @@ export function scheduler(store: Store, provider: Provider) {
           op: "claim",
           model: provider.model,
           ...(provider.local === true ? { local: true } : {}),
+          ...(provider.peerTools ? { peerTools: true as const } : {}),
         });
         if (closed) break;
         if (claim.kind === "claim") await run(claim);

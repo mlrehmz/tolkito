@@ -81,7 +81,14 @@ export type Result =
   | { kind: "restorePreview"; view: NonNullable<ReturnType<typeof restoreOptions>> }
   | { kind: "experiments"; view: EvolutionView }
   | { kind: "export"; revision: number; text: string }
-  | { kind: "capabilities"; writer: boolean; trial?: string; readOnly?: true; settings?: string }
+  | {
+      kind: "capabilities";
+      writer: boolean;
+      peerTools?: true;
+      trial?: string;
+      readOnly?: true;
+      settings?: string;
+    }
   | { kind: "layout" }
   | { kind: "feed"; cursor: number; events: FeedEvent[] }
   | { kind: "room"; scope: Scope; cursor: number }

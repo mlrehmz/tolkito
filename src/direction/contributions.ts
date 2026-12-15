@@ -5,7 +5,8 @@ export function proposal(state: Studio, answer: string) {
   let plan: unknown = null;
   if (Buffer.byteLength(answer) <= 12000) {
     try {
-      plan = JSON.parse(answer);
+      const fenced = state.team ? /^```(?:json)?\s*([\s\S]+?)\s*```$/iu.exec(answer) : null;
+      plan = JSON.parse(fenced?.[1] ?? answer);
     } catch {
       /* Report malformed output through the same repair counter. */
     }

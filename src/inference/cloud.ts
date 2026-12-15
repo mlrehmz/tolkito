@@ -1,4 +1,5 @@
-import type { Provider } from "./index.ts";
+import { isRole, type Role } from "../agents/index.ts";
+import type { PeerAction, Provider } from "./index.ts";
 import { visibleContent } from "./visible.ts";
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -30,8 +31,10 @@ export function cloudTransport(
     selectedModel ??
     (vendor === "groq" ? "openai/gpt-oss-20b" : "@cf/meta/llama-3.1-8b-instruct-fp8-fast");
   if (!/^[A-Za-z0-9@][A-Za-z0-9@/_.:-]{0,255}$/.test(model)) throw new Error("Invalid model");
+  const peerTools = vendor === "groq" && model.startsWith("openai/gpt-oss-");
   return {
     model,
+    ...(peerTools ? { peerTools: true as const } : {}),
     async *stream(input) {
       if (
         typeof input.brief !== "string" ||
@@ -40,6 +43,23 @@ export function cloudTransport(
         !/^[A-Za-z0-9_-]{1,128}$/.test(input.attempt)
       )
         throw new Error("Invalid generation input");
+      const maxOutput = input.maxOutput ?? 512;
+      if ((maxOutput !== 512 && maxOutput !== 1024) || (maxOutput === 1024 && !peerTools))
+        throw new Error("Invalid generation input");
+      let peerRoles: Role[] | undefined;
+      if (input.peerTool !== undefined) {
+        if (
+          !peerTools ||
+          !Array.isArray(input.peerTool.roles) ||
+          input.peerTool.roles.length < 1 ||
+          input.peerTool.roles.length > 5 ||
+          input.peerTool.roles.some((role) => !isRole(role)) ||
+          new Set(input.peerTool.roles).size !== input.peerTool.roles.length ||
+          (input.peerTool.required !== undefined && input.peerTool.required !== true)
+        )
+          throw new Error("Invalid generation input");
+        peerRoles = [...input.peerTool.roles];
+      }
       try {
         input.signal.throwIfAborted();
         const response = await request(url, {
@@ -52,7 +72,30 @@ export function cloudTransport(
               : {}),
             stream: true,
             stream_options: { include_usage: true },
-            max_tokens: 512,
+            max_tokens: maxOutput,
+            ...(peerRoles
+              ? {
+                  tools: [
+                    {
+                      type: "function",
+                      function: {
+                        name: "consult_peer",
+                        description: "Ask one available peer for advice on the current draft.",
+                        parameters: {
+                          type: "object",
+                          additionalProperties: false,
+                          required: ["role", "question"],
+                          properties: {
+                            role: { type: "string", enum: peerRoles },
+                            question: { type: "string", minLength: 1, maxLength: 512 },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                  ...(input.peerTool?.required ? { tool_choice: "required" } : {}),
+                }
+              : {}),
             messages: [
               { role: "system", content: input.brief },
               { role: "user", content: input.text },
@@ -83,6 +126,10 @@ export function cloudTransport(
         let receivedBytes = 0;
         let tokens: number | undefined;
         let finished: string | undefined;
+        let toolName = "";
+        let toolArguments = "";
+        let toolId = "";
+        let toolAction: PeerAction | undefined;
         try {
           for (;;) {
             input.signal.throwIfAborted();
@@ -109,12 +156,25 @@ export function cloudTransport(
                 .join("\n");
               if (!data) continue;
               if (data === "[DONE]") {
-                if (tokens === undefined || !finished) throw new Error("Provider outcome unknown");
+                if (
+                  tokens === undefined ||
+                  !finished ||
+                  (input.peerTool?.required && finished === "stop") ||
+                  (finished === "stop" && (toolId || toolName || toolArguments)) ||
+                  (!peerRoles && finished === "tool_calls")
+                )
+                  throw new Error("Provider outcome unknown");
+                if (
+                  finished === "tool_calls" &&
+                  (!toolAction || toolName !== "consult_peer" || !toolId)
+                )
+                  throw new Error("Provider outcome unknown");
                 const suffix = visible.finish();
                 if (suffix) yield { type: "delta", text: suffix, sequence: ++sequence };
                 yield {
                   type: "done",
                   tokens,
+                  ...(toolAction ? { peerAction: toolAction } : {}),
                   ...(finished === "length" ? { truncated: true } : {}),
                 };
                 return;
@@ -135,14 +195,20 @@ export function cloudTransport(
                       Object.keys(choice.delta).length === 0
                     )) ||
                   Object.keys(choice.delta).some(
-                    (key) => key !== "content" && key !== "role" && key !== "reasoning",
+                    (key) =>
+                      key !== "content" &&
+                      key !== "role" &&
+                      key !== "reasoning" &&
+                      key !== "tool_calls",
                   )
                 )
                   throw new Error("Provider outcome unknown");
                 if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
                   if (
                     typeof choice.finish_reason !== "string" ||
-                    !["stop", "length"].includes(choice.finish_reason)
+                    !["stop", "length", ...(peerRoles ? ["tool_calls"] : [])].includes(
+                      choice.finish_reason,
+                    )
                   )
                     throw new Error("Provider outcome unknown");
                   finished = choice.finish_reason;
@@ -156,6 +222,74 @@ export function cloudTransport(
                 if (typeof choice.delta.content === "string" && choice.delta.content.length > 0) {
                   const text = visible.push(choice.delta.content);
                   if (text) yield { type: "delta", text, sequence: ++sequence };
+                }
+                if (choice.delta.tool_calls !== undefined) {
+                  if (
+                    !peerRoles ||
+                    !Array.isArray(choice.delta.tool_calls) ||
+                    choice.delta.tool_calls.length > 1
+                  )
+                    throw new Error("Provider outcome unknown");
+                  for (const call of choice.delta.tool_calls) {
+                    if (
+                      !record(call) ||
+                      call.index !== 0 ||
+                      Object.keys(call).some(
+                        (key) => !["index", "id", "type", "function"].includes(key),
+                      )
+                    )
+                      throw new Error("Provider outcome unknown");
+                    if (call.id !== undefined) {
+                      if (
+                        typeof call.id !== "string" ||
+                        (toolId && !toolId.startsWith(call.id) && !call.id.startsWith(toolId))
+                      )
+                        throw new Error("Provider outcome unknown");
+                      toolId = call.id;
+                    }
+                    if (call.type !== undefined && call.type !== "function")
+                      throw new Error("Provider outcome unknown");
+                    if (call.function !== undefined) {
+                      if (
+                        !record(call.function) ||
+                        Object.keys(call.function).some(
+                          (key) => key !== "name" && key !== "arguments",
+                        )
+                      )
+                        throw new Error("Provider outcome unknown");
+                      if (call.function.name !== undefined) {
+                        if (
+                          typeof call.function.name !== "string" ||
+                          !"consult_peer".startsWith(toolName + call.function.name)
+                        )
+                          throw new Error("Provider outcome unknown");
+                        toolName += call.function.name;
+                      }
+                      if (call.function.arguments !== undefined) {
+                        if (
+                          typeof call.function.arguments !== "string" ||
+                          Buffer.byteLength(toolArguments + call.function.arguments) > 8192
+                        )
+                          throw new Error("Provider outcome unknown");
+                        toolArguments += call.function.arguments;
+                      }
+                    }
+                  }
+                }
+                if (choice.finish_reason === "tool_calls") {
+                  if (!peerRoles || toolAction) throw new Error("Provider outcome unknown");
+                  const parsed: unknown = JSON.parse(toolArguments);
+                  if (
+                    !record(parsed) ||
+                    Object.keys(parsed).some((key) => key !== "role" && key !== "question") ||
+                    !isRole(parsed.role) ||
+                    !peerRoles.includes(parsed.role) ||
+                    typeof parsed.question !== "string" ||
+                    !parsed.question.trim() ||
+                    Buffer.byteLength(parsed.question) > 512
+                  )
+                    throw new Error("Provider outcome unknown");
+                  toolAction = { role: parsed.role, question: parsed.question };
                 }
               }
               const extension =
